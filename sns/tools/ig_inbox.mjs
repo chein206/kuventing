@@ -1,20 +1,22 @@
 // @kuventing 댓글 · DM 훑기 — 읽기만 한다(답 · 좋아요 · 팔로우 안 함) (10-19)
 //   node kuventing/sns/tools/ig_inbox.mjs        (cld 폴더에서)
 // 하는 일
-//   1) 엣지(CDP 9333) 인스타가 @kuventing 인지 확인 — 아니면 「전환」 목록에서 바꿈(목록에 없으면 멈춤)
+//   1) 계정 맞추기는 ig_post.mjs use --as=kuventing — 다른 도구와 같은 길(전환 · 저장 프로필 로그인 화면 처리, 11-16)
 //   2) DM 받은편지함 · 메시지 요청(팔로우 안 한 사람 = 처음 문의가 여기로 옴) 글자를 읽음
 //   3) queue.json 에서 올라간 칸(url)마다 게시물을 열어 댓글을 읽음
 //   4) 지난번(sns/inbox/last.json)과 달라진 줄만 「새로 보임」으로 출력 → 답할 것만 초안 → 대표 승인 → 답
 // 답글 · DM 답장은 이 도구가 하지 않는다(초안 승인 뒤 따로)
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SNS = path.join(HERE, '..');
 const CLD = path.join(SNS, '..', '..');
-const require = createRequire(path.join(CLD, 'blog-auto', 'pw') + path.sep);
+const PW = path.join(CLD, 'blog-auto', 'pw');
+const require = createRequire(PW + path.sep);
 const { chromium } = require('playwright-core');
 const AS = 'kuventing';
 const OUT = path.join(SNS, 'inbox');
@@ -27,24 +29,14 @@ if (!p) p = await ctx.newPage();
 const text = () => p.evaluate(() => document.body.innerText);
 const go = async (u, ms = 4500) => { await p.goto(u, { waitUntil: 'domcontentloaded' }); await p.waitForTimeout(ms); };
 
-async function whoAmI() {
-  await go('https://www.instagram.com/accounts/edit/', 3000);
-  const t = await text();
-  const i = t.lastIndexOf('프로필 편집');
-  return i < 0 ? '' : (t.slice(i).split('\n')[1] || '').trim();
+// 계정이 안 맞으면 use 가 0 아닌 값으로 끝나 예외가 난다 — 다른 계정 화면을 읽어 「새로 보임」으로 적지 않게 여기서 멈춘다
+try {
+  console.log(execFileSync('node', ['ig_post.mjs', 'use', `--as=${AS}`], { cwd: PW, encoding: 'utf8', timeout: 3 * 60e3 }).trim());
+} catch (e) {
+  console.log('계정 맞추기 실패 — 대표 로그인 필요할 수 있음:', String(e.stdout || e.message).trim().split('\n').slice(-3).join(' / '));
+  process.exit(2);
 }
-let me = await whoAmI();
-if (me !== AS) {
-  await go('https://www.instagram.com/', 3000);
-  await p.getByText('전환', { exact: true }).filter({ visible: true }).first().click();
-  await p.waitForTimeout(2000);
-  const row = p.locator('[role=dialog]').last().getByText(AS, { exact: true });
-  if (!(await row.count())) { console.log(`전환 목록에 ${AS} 없음 — 대표 로그인 필요`); process.exit(2); }
-  await row.first().click(); await p.waitForTimeout(6000);
-  me = await whoAmI();
-  if (me !== AS) { console.log('계정 전환 실패', me); process.exit(2); }
-}
-console.log('계정', me);
+
 
 const snap = {};
 // DM — 받은편지함은 목록이 늦게 그려져 한 번 더 기다린다
@@ -63,7 +55,8 @@ for (const it of q.items.filter((x) => x.status === 'posted' && x.url)) {
 
 const lastF = path.join(OUT, 'last.json');
 const last = fs.existsSync(lastF) ? JSON.parse(fs.readFileSync(lastF, 'utf8')) : { inbox: [], requests: [], posts: {} };
-const fresh = (a = [], z = []) => { const s = new Set(z); return a.filter((l) => !s.has(l) && l.length > 1); };
+// 줄 수까지 센다 — 같은 문구(「문의요」 등) 댓글이 하나 더 달려도 새 줄로 잡게(집합으로 빼면 놓쳤다, 아지 리뷰 11-16)
+const fresh = (a = [], z = []) => { const left = new Map(); for (const l of z) left.set(l, (left.get(l) || 0) + 1); return a.filter((l) => { const k = left.get(l) || 0; if (k) { left.set(l, k - 1); return false; } return l.length > 1; }); };
 const out = { at: new Date().toISOString(), inbox: fresh(snap.inbox, last.inbox), requests: fresh(snap.requests, last.requests), posts: {} };
 for (const [id, lines] of Object.entries(snap.posts)) out.posts[id] = fresh(lines, last.posts?.[id]);
 

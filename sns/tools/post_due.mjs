@@ -24,14 +24,38 @@ const LOG = path.join(SNS, 'weekly', 'post-log');
 const dry = process.argv.includes('--dry');
 const LATE_MIN = 90;
 
+// 한 번에 하나만 — 예약 작업이 겹치거나 손으로 같이 돌리면 같은 칸을 두 번 올릴 수 있다(아지 리뷰 11-16).
+// 잠금이 30분 넘게 남아 있으면 앞 실행이 죽은 것으로 보고 치운다
+const LOCK = path.join(SNS, 'weekly', '.post_due.lock');
+const STALE_MIN = 30;
+if (!dry) {
+  try {
+    if (fs.existsSync(LOCK) && Date.now() - fs.statSync(LOCK).mtimeMs > STALE_MIN * 60e3) fs.rmSync(LOCK, { force: true });
+    fs.writeFileSync(LOCK, String(process.pid), { flag: 'wx' });
+  } catch {
+    console.log(`다른 post_due 가 도는 중(${LOCK}) — 이번엔 멈춤`);
+    process.exit(0);
+  }
+  process.on('exit', () => { try { fs.rmSync(LOCK, { force: true }); } catch {} });
+}
+
 const q = JSON.parse(fs.readFileSync(Q, 'utf8'));
 const now = Date.now();
-const save = () => fs.writeFileSync(Q, JSON.stringify(q, null, 2) + '\n');
+// 임시 파일에 쓰고 바꿔 끼운다 — 쓰다 죽어도 queue.json 이 반쪽이 되지 않게
+const save = () => { fs.writeFileSync(Q + '.tmp', JSON.stringify(q, null, 2) + '\n'); fs.renameSync(Q + '.tmp', Q); };
+
+// 지난 실행이 「올리는 중」에서 죽은 칸 — 실제로 올라갔는지 모르니 다시 올리지 않고 알린다
+for (const it of q.items.filter((x) => x.status === 'posting')) {
+  console.log(`확인 필요 ${it.id}: 지난 실행이 올리는 중에 멈춤(${it.postingAt}) — 인스타에서 올라갔는지 보고 status 를 posted 나 ready 로 고칠 것`);
+}
 
 // 예약 작업이 도는 칸(화 · 목 12:30, 토 11:00 — 한국 시각)에 slot 이 맞는지 — 요일을 손으로 세다 하루 밀린 일이 있었다(10-19)
 const RUNS = { 2: '12:30', 4: '12:30', 6: '11:00' };
 for (const it of q.items.filter((x) => x.status !== 'posted' && x.status !== 'missed')) {
-  const d = new Date(Date.parse(it.slot) + 9 * 3600e3);   // 한국 시각
+  const t = Date.parse(it.slot);
+  // slot 이 비었거나 틀린 칸 하나 때문에 전체가 죽지 않게(toISOString 은 잘못된 날짜에 예외를 던진다)
+  if (Number.isNaN(t)) { if (it.status === 'ready') console.log(`주의 ${it.id}: slot 이 비었거나 날짜가 아님(${it.slot ?? '없음'}) — 올라가지 않는다`); continue; }
+  const d = new Date(t + 9 * 3600e3);   // 한국 시각
   const wd = d.getUTCDay(), hm = d.toISOString().slice(11, 16);
   if (RUNS[wd] !== hm) console.log(`주의 ${it.id}: slot ${it.slot} 는 예약 게시 시각(화 · 목 12:30, 토 11:00)이 아님 — 올라가지 않는다`);
 }
@@ -68,6 +92,8 @@ for (const it of due.slice(0, 2)) {
   if (n++ > 0) await new Promise((r) => setTimeout(r, 180e3));
   const env = { ...process.env, IG_SHOT: path.join(LOG, `${it.id}`) };
   const extra = ['--as=kuventing', ...(it.ai ? ['--ai'] : []), ...(it.cover ? [`--cover=${path.join(dir, it.cover)}`] : [])];
+  // 올리기 전에 「올리는 중」으로 적어 둔다 — 공유 직후 죽어도 다음 실행이 ready 로 보고 또 올리지 않게
+  it.status = 'posting'; it.postingAt = new Date().toISOString(); save();
   try {
     const a = execFileSync('node', ['ig_post.mjs', 'prep', cap, ...files, ...extra], { cwd: PW, env, encoding: 'utf8', timeout: 6 * 60e3 });
     console.log(a.trim().split('\n').slice(-4).join('\n'));
@@ -77,9 +103,9 @@ for (const it of due.slice(0, 2)) {
     // 프로필 링크는 /kuventing/reel/… 처럼 아이디가 앞에 붙는다(10-22 릴스 10 주소를 못 적었음)
     const url = (s.match(/첫 게시물 (\/(?:[^\s/]+\/)?(?:p|reel)\/[^\s/]+\/?)/) || [])[1];
     it.status = ok ? 'posted' : 'failed';
-    it.postedAt = new Date().toISOString();
-    if (url) it.url = 'https://www.instagram.com' + url;
-    if (!ok) it.error = 'share 완료 문구 못 봄';
+    // 실패면 주소를 적지 않는다 — 「첫 게시물」은 직전 게시물일 수 있다(아지 리뷰 11-16)
+    if (ok) { it.postedAt = new Date().toISOString(); if (url) it.url = 'https://www.instagram.com' + url; }
+    else it.error = 'share 완료 문구 못 봄 — 인스타에서 올라갔는지 확인';
   } catch (e) {
     it.status = 'failed';
     it.error = String(e.stderr || e.message).split('\n').filter(Boolean).slice(-3).join(' / ');

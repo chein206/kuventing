@@ -455,7 +455,10 @@ class OpenScene implements Runner {
    */
   stop() {
     this.token++;
+    const host = this.opts?.host;
     this.gl.release(this, this.done);
+    // 겉면을 그리는 중(run 전)에 떠나면 release 가 못 떼므로 여기서 뗀다
+    if (host && !this.done) this.gl.drop(host);
     this.release();
     this.opts = null;
   }

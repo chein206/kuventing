@@ -11,12 +11,15 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PW = path.join(HERE, '..', '..', '..', 'blog-auto', 'pw');
 const LOG = path.join(HERE, '..', 'outreach', 'comment-log.jsonl');
+fs.mkdirSync(path.dirname(LOG), { recursive: true });   // 새 PC 엔 outreach/ 가 없다 — 게시한 뒤 기록하다 죽지 않게
 const require = createRequire(PW + path.sep);
 const { chromium } = require('playwright-core');
 
 const dry = process.argv.includes('--dry');
-const [url, text] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
-if (!/^https:\/\/www\.instagram\.com\/[^/]+\/(p|reel)\/[^/]+\/?$/.test(url || '')) throw new Error('인스타 게시물 주소가 아님 ' + url);
+const [raw, text] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+// 링크 복사 주소(/p/코드/?igsh=…)도 받는다 — 뒤 ?… 는 떼고, 아이디 없는 /p/ 주소도 됨(아지 리뷰 11-16)
+const url = (raw || '').replace(/[?#].*$/, '');
+if (!/^https:\/\/www\.instagram\.com\/(?:[^/?#]+\/)?(?:p|reel)\/[^/?#]+\/?$/.test(url)) throw new Error('인스타 게시물 주소가 아님 ' + url);
 if (!text?.trim()) throw new Error('문구가 비었음');
 
 console.log(execFileSync('node', ['ig_post.mjs', 'use', '--as=kuventing'], { cwd: PW, encoding: 'utf8', timeout: 3 * 60e3 }).trim());

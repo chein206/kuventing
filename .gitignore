@@ -49,3 +49,9 @@ sns/inbox/
 sns/outreach/*.jsonl
 sns/outreach/*.png
 sns/posts/*/_post*.png
+
+# 게시 화면 캡처(내 계정 화면 · 남의 알림이 찍힐 수 있음) — 로컬 기록만
+sns/weekly/post-log/*.png
+
+sns/weekly/.post_due.lock
+sns/weekly/queue.json.tmp

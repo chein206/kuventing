@@ -374,6 +374,15 @@ export class Gl {
     if (!keep) { this.detach(); return; }
     this.idle = window.setTimeout(() => { if (!this.cur) this.detach(); }, 1500);
   }
+  /**
+   * 화면을 떠나는데 아직 run() 전이었다면(사진을 불러오는 중) cur 가 비어 release 가 아무것도 안 한다.
+   * 그 화면에 붙인 캔버스가 남아 다음 화면을 덮지 않게, 아무 장면도 안 돌고 그 host 에 붙어 있으면 뗀다
+   */
+  drop(host: HTMLElement) {
+    if (this.cur || this.host !== host) return;
+    clearTimeout(this.idle);
+    this.detach();
+  }
   /** 셰이더를 미리 굽는다(병렬 컴파일 확장이 있으면 화면을 멈추지 않는다) */
   compile(scene: Scene, cam: PerspectiveCamera) {
     return this.r.compileAsync(scene, cam).catch(() => {});

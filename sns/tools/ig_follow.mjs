@@ -16,6 +16,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLD = path.join(HERE, '..', '..', '..');
 const PW = path.join(CLD, 'blog-auto', 'pw');
 const LOG = path.join(HERE, '..', 'outreach', 'follow-log.jsonl');
+fs.mkdirSync(path.dirname(LOG), { recursive: true });   // 새 PC 엔 outreach/ 가 없다 — 누른 뒤 기록하다 죽지 않게
 const require = createRequire(PW + path.sep);
 const { chromium } = require('playwright-core');
 

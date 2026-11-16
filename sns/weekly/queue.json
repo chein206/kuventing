@@ -79,7 +79,9 @@
       "slot": "2026-10-24T11:00:00+09:00",
       "approved": true,
       "approvedNote": "대표 채팅 10-20 15:26 「ㅇㅇ 지금올려」(일정 OK 질문에 대한 답) — AI 레이블 끔",
-      "status": "ready"
+      "status": "posted",
+      "postedAt": "2026-10-24T02:55:44.850Z",
+      "url": "https://www.instagram.com/kuventing/reel/De3G6duNod1/"
     },
     {
       "id": "10_testdrive",
@@ -136,6 +138,24 @@
       "status": "posted",
       "postedAt": "2026-10-23T06:22:15.233Z",
       "url": "https://www.instagram.com/kuventing/reel/De05wbvvN24/"
+    },
+    {
+      "id": "11_free3",
+      "title": "무료 도입 3곳 모집",
+      "type": "reel",
+      "dir": "kuventing/sns/posts/11_free3",
+      "files": [
+        "reel.mp4"
+      ],
+      "cover": "cover.png",
+      "caption": "caption.md",
+      "ai": false,
+      "slot": "2026-10-27T10:20:00+09:00",
+      "approved": true,
+      "approvedNote": "대표 10-27 10:18 「릴스 올리자~!」 — 영상 2차(광고판 활용 앞으로), 조건 = 영상 글자 그대로",
+      "status": "posted",
+      "postedAt": "2026-10-27T01:20:08.392Z",
+      "url": "https://www.instagram.com/kuventing/reel/De-qVwKMI29/"
     }
   ]
 }

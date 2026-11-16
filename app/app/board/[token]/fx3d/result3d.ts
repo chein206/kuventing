@@ -197,7 +197,9 @@ class Stage implements Runner {
   /** 결과 화면을 떠날 때 — 캔버스를 떼고 이번 판 그림을 돌려준다. 렌더러와 재질은 남긴다 */
   stop() {
     this.token++;
+    const host = this.opts?.host;
     this.gl.release(this);
+    if (host) this.gl.drop(host);
     this.release();
     this.opts = null;
   }

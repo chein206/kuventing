@@ -911,12 +911,12 @@
    평면 색 덩어리는 화면 위 "그림"으로 읽힌다. 두께(아래 그림자 층) · 위쪽 빛 ·
    가장자리 · 새긴 글자를 주면 손가락으로 누르는 물건이 된다.
    재질 색은 테마가 준다 — 황동 · 주칠 · 테라코타 · 먹 · 남색 법랑 (globals.css 의 --key-*)
+   세로 결(헤어라인 줄무늬)은 뺐다 — 화면에서 줄무늬로만 보였다(대표 10-26)
    ============================================================ */
 .bd .big,.bd .touch{
   position:relative;border:none;
   background:
     linear-gradient(180deg,rgba(255,255,255,.2),rgba(255,255,255,0) 44%),
-    repeating-linear-gradient(90deg,rgba(255,255,255,.04) 0 1px,rgba(0,0,0,.035) 1px 3px),
     linear-gradient(180deg,var(--key-hi) 0%,var(--key-mid) 50%,var(--key-lo) 100%);
   color:var(--key-ink);text-shadow:0 1px 0 var(--key-ink-hi);
   box-shadow:inset 0 2px 0 rgba(255,255,255,.5),inset 0 -3px 0 rgba(0,0,0,.26),inset 0 0 0 1px rgba(0,0,0,.24),
