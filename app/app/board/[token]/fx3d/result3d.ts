@@ -7,15 +7,18 @@
  * 렌더러 · 색종이 · 빛줄기는 core.ts 에서 개봉 화면과 같이 쓴다. 지키는 것도 거기 적었다.
  */
 import {
-  AmbientLight, BoxGeometry, CanvasTexture, Color, CylinderGeometry, DirectionalLight, Group, Mesh,
-  MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Scene,
+  AmbientLight, BoxGeometry, CanvasTexture, CircleGeometry, CylinderGeometry, DirectionalLight, Group, type Material, Mesh,
+  MeshBasicMaterial, MeshMatcapMaterial, MeshStandardMaterial, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial,
   SRGBColorSpace, type Texture, Vector3,
 } from 'three';
 import {
   c01, Confetti, eOutBack, eOutCubic, FOV, getGl, type Gl, loadImg, makeBokeh, makeRays, type Runner, sstep, TIER,
   type TierDef,
 } from './core';
-import { cardBackCanvas, coinCanvas, printCanvas, shadowCanvas, type SlipInfo } from './paint';
+import type { Frame } from '@/lib/boardArt';
+import { bakeOn } from '@/lib/fxSwitch';
+import { coinTex, loadBake, metalTex } from './baked';
+import { cardBackCanvas, coinCanvas, frameCanvas, metalOf, printCanvas, shadowCanvas, type SlipInfo } from './paint';
 import { tierOf, type Tier } from '../grade';
 
 export { preload } from './core';
@@ -37,6 +40,8 @@ export type PlayOpts = {
   /** 사진 밝기(1 = 그대로) — 밝은 판의 밝은 사진이 바래지 않게 테마가 낮춘다 */
   print?: number;
   slip: SlipInfo;
+  /** 액자 색 — 있으면(구운 재료) mat · print 대신 이것을 쓴다 */
+  frame?: Frame;
   /** 밝은 판이면 빛줄기를 줄이고 빛 망울은 끈다 — 밝은 바탕에 더한 빛은 바래 보인다 */
   dark: boolean;
   /** WebGL 이 도중에 죽으면 부른다 — 글자 화면으로 내려간다 */
@@ -57,18 +62,38 @@ export type PlayOpts = {
 const CUE = 0.65;
 
 type Kit = {
-  card: Group; box: Mesh; coin: Group; shadow: Mesh;
-  edge: MeshStandardMaterial; fm: MeshStandardMaterial; bm: MeshStandardMaterial;
-  cm: MeshStandardMaterial; side: MeshStandardMaterial; shMat: MeshBasicMaterial;
-  /** 그림이 없을 때 끼워 두는 1px 자리 — 재질이 "그림 있음" 셰이더를 계속 쓰게 한다 */
-  ph: CanvasTexture;
+  card: Group; box: Mesh; coin: Group; shadow: Mesh; shMat: MeshBasicMaterial;
+  /** 이번 판 그림을 끼운다. 버릴 텍스처를 돌려준다 */
+  dress(o: PlayOpts, img: HTMLImageElement | null, metal: string): Texture[];
+  /** 그림이 없을 때 끼워 두는 1px 자리로 되돌린다 — 재질이 "그림 있음" 셰이더를 계속 쓰게 한다 */
+  bare(): void;
+  /** 구운 재료가 오면 한 번 — 셰이더를 굽기 전에 */
+  ready?(): void;
 };
+/** 겉면만 다른 부분 — 카드 여섯 면과 메달 */
+type Skin = Pick<Kit, 'dress' | 'bare' | 'ready'> & { box: Material[]; coin: Mesh[] };
+
+/**
+ * 카드 앞뒤(구운 재료) — 빛을 받지 않는다. 받은 사진의 색이 그대로 나온다.
+ * 조명을 받게 하면 주변 빛이 더해져 밝은 사진이 하얗게 날아가고, 판마다 밝기를 따로 맞춰야 했다.
+ * 옆으로 돌아갈 때만 어두워지고, 광택 한 줄이 지나간다
+ */
+const CARD_VS = `varying vec2 vUv; varying float vF;
+  void main(){ vUv = uv; vF = normalize(normalMatrix * normal).z;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const CARD_FS = `uniform sampler2D map; uniform float uSheen; uniform float uSheenA; varying vec2 vUv; varying float vF;
+  void main(){
+    float sx = vUv.x + (1.0 - vUv.y) * 0.45;
+    gl_FragColor = vec4(texture2D(map, vUv).rgb * mix(0.4, 1.0, smoothstep(0.1, 0.95, vF))
+      + vec3(1.0, 0.96, 0.88) * exp(-pow((sx - uSheen) * 9.0, 2.0)) * uSheenA, 1.0);
+    #include <colorspace_fragment>
+  }`;
 
 class Stage implements Runner {
   scene = new Scene();
   cam = new PerspectiveCamera(FOV, 800 / 1280, 10, 20000);
-  private rays = makeRays();
-  private rays2 = makeRays();
+  private rays = makeRays(true);
+  private rays2 = makeRays(true);
   private bok = makeBokeh(100);
   private conf: Confetti;
   /** 앞면을 훑는 광택 — 대각선 한 줄이 지나간다(위치 · 세기) */
@@ -99,6 +124,53 @@ class Stage implements Runner {
   private makeKit(): Kit {
     const dot = document.createElement('canvas'); dot.width = dot.height = 1;
     const ph = new CanvasTexture(dot); ph.colorSpace = SRGBColorSpace;
+    const skin = bakeOn() ? this.bakedSkin(ph) : this.litSkin(ph);
+    // 상자는 1 크기로 만들고 칸 크기만큼 늘린다 — 화면마다 칸 크기가 달라도 같은 상자를 쓴다
+    const box = new Mesh(new BoxGeometry(1, 1, 1), skin.box);
+    const card = new Group(); card.add(box);
+    const coin = new Group(); coin.add(...skin.coin);
+
+    // 카드 아래 그늘 — 밝은 판에서 카드가 떠 보이게 한다
+    const shMat = new MeshBasicMaterial({ map: new CanvasTexture(shadowCanvas()), transparent: true, depthWrite: false, opacity: .7 });
+    const shadow = new Mesh(new PlaneGeometry(1, 1), shMat);
+    shadow.renderOrder = -1;
+
+    for (const o of [card, coin, shadow]) { o.visible = false; this.scene.add(o); }
+    return { card, box, coin, shadow, shMat, dress: skin.dress, bare: skin.bare, ready: skin.ready };
+  }
+
+  /** 구운 재료 — 사진은 원래 색 그대로, 금속은 구운 스튜디오를 비춘다(실시간 조명 없음) */
+  private bakedSkin(ph: Texture): Skin {
+    const face = (sheen: boolean) => new ShaderMaterial({ vertexShader: CARD_VS, fragmentShader: CARD_FS,
+      uniforms: { map: { value: ph }, uSheen: this.sheen.uSheen, uSheenA: sheen ? this.sheen.uSheenA : { value: 0 } } });
+    const fm = face(true), bm = face(false);
+    const edge = new MeshMatcapMaterial({ matcap: ph }), side = new MeshMatcapMaterial({ matcap: ph });
+    const cm = new MeshMatcapMaterial({ matcap: ph, map: ph, normalMap: ph });
+    // 메달 — 옆면은 원통, 앞뒤는 원판. 원통 뚜껑은 그림이 90도 돌아가 붙어서 따로 붙인다
+    const rim = new Mesh(new CylinderGeometry(52, 52, 11, 64, 1, true), side); rim.rotation.x = Math.PI / 2;
+    const cap = new CircleGeometry(52, 64);
+    const a = new Mesh(cap, cm), b = new Mesh(cap, cm);
+    a.position.z = 5.5; b.position.z = -5.5; b.rotation.y = Math.PI;
+    return {
+      box: [edge, edge, edge, edge, fm, bm], coin: [rim, a, b],
+      ready: () => { for (const m of [edge, side, cm]) if (m.matcap === ph) m.matcap = metalTex('gold'); },
+      dress: (o, img) => {
+        const front = new CanvasTexture(frameCanvas(img, o.flat, o.grade, o.frame!));
+        const back = new CanvasTexture(cardBackCanvas(o.grade, o.slip, o.dark));
+        for (const t of [front, back]) { t.colorSpace = SRGBColorSpace; t.anisotropy = 8; }
+        const c = coinTex(o.grade), metal = metalTex(metalOf(o.grade));
+        fm.uniforms.map.value = front; bm.uniforms.map.value = back;
+        cm.map = c.tone; cm.normalMap = c.normal; cm.matcap = side.matcap = metal;
+        // 테두리는 판(피날레면 금), 메달은 등급 — 피날레의 D 메달은 은이다
+        edge.matcap = o.tier === 'L' ? metalTex('gold') : metal;
+        return [front, back, c.tone, c.normal];
+      },
+      bare: () => { fm.uniforms.map.value = ph; bm.uniforms.map.value = ph; cm.map = ph; cm.normalMap = ph; },
+    };
+  }
+
+  /** 예전 재료 — 조명을 받는 재질(스위치를 끄면 쓴다) */
+  private litSkin(ph: Texture): Skin {
     const edge = new MeshStandardMaterial({ color: 0xd9b45c, metalness: 1, roughness: .22, envMapIntensity: 1.4 });
     const fm = new MeshStandardMaterial({ map: ph, emissiveMap: ph, emissive: 0xffffff, emissiveIntensity: .5,
       roughness: .4, metalness: 0, envMapIntensity: .3 });
@@ -117,23 +189,30 @@ class Stage implements Runner {
         #endif`);
     };
     const bm = new MeshStandardMaterial({ map: ph, roughness: .75, metalness: 0 });
-    // 상자는 1 크기로 만들고 칸 크기만큼 늘린다 — 화면마다 칸 크기가 달라도 같은 상자를 쓴다
-    const box = new Mesh(new BoxGeometry(1, 1, 1), [edge, edge, edge, edge, fm, bm]);
-    const card = new Group(); card.add(box);
-
     const cm = new MeshStandardMaterial({ color: 0xd9b45c, metalness: 1, roughness: .3, map: ph, bumpMap: ph, bumpScale: 3, envMapIntensity: 1.5 });
     const side = new MeshStandardMaterial({ color: 0xd9b45c, metalness: 1, roughness: .2, envMapIntensity: 1.5 });
     const coinMesh = new Mesh(new CylinderGeometry(52, 52, 11, 64), [side, cm, cm]);
     coinMesh.rotation.x = Math.PI / 2;
-    const coin = new Group(); coin.add(coinMesh);
-
-    // 카드 아래 그늘 — 밝은 판에서 카드가 떠 보이게 한다
-    const shMat = new MeshBasicMaterial({ map: new CanvasTexture(shadowCanvas()), transparent: true, depthWrite: false, opacity: .7 });
-    const shadow = new Mesh(new PlaneGeometry(1, 1), shMat);
-    shadow.renderOrder = -1;
-
-    for (const o of [card, coin, shadow]) { o.visible = false; this.scene.add(o); }
-    return { card, box, coin, shadow, edge, fm, bm, cm, side, shMat, ph };
+    return {
+      box: [edge, edge, edge, edge, fm, bm], coin: [coinMesh],
+      dress: (o, img, metal) => {
+        const front = new CanvasTexture(printCanvas(img, o.flat, o.grade, o.mat));
+        const back = new CanvasTexture(cardBackCanvas(o.grade, o.slip, o.dark));
+        const face = new CanvasTexture(coinCanvas(o.grade));
+        for (const t of [front, back, face]) { t.colorSpace = SRGBColorSpace; t.anisotropy = 8; }
+        fm.map = front; fm.emissiveMap = front; bm.map = back;
+        // 밝기는 값(uniform)만 바꾼다 — 셰이더를 다시 굽지 않는다
+        const gain = o.print ?? 1;
+        fm.color.setScalar(gain); fm.emissiveIntensity = .5 * gain;
+        cm.map = face; cm.bumpMap = face;
+        // 카드 테두리는 판(피날레면 피날레 금), 메달은 등급 — 피날레의 D 메달은 은이다
+        edge.color.set(metal);
+        const medal = TIER[tierOf(o.grade, false)].metal;
+        for (const m of [cm, side]) m.color.set(medal);
+        return [front, back, face];
+      },
+      bare: () => { fm.map = ph; fm.emissiveMap = ph; bm.map = ph; cm.map = ph; cm.bumpMap = ph; },
+    };
   }
 
   /**
@@ -141,7 +220,10 @@ class Stage implements Runner {
    * 한 번 구운 것은 재질이 살아 있는 한 다시 굽지 않는다.
    */
   warm() {
-    if (!this.warming) this.warming = this.gl.compile(this.scene, this.cam);
+    if (!this.warming) this.warming = (async () => {
+      if (this.kit.ready) { await loadBake(); this.kit.ready(); }
+      await this.gl.compile(this.scene, this.cam);
+    })();
     return this.warming;
   }
 
@@ -155,22 +237,9 @@ class Stage implements Runner {
 
     const img = o.front ? await loadImg(o.front) : null;
     if (my !== this.token) return;
-    const front = new CanvasTexture(printCanvas(img, o.flat, o.grade, o.mat));
-    const back = new CanvasTexture(cardBackCanvas(o.grade, o.slip, o.dark));
-    const face = new CanvasTexture(coinCanvas(o.grade));
-    for (const t of [front, back, face]) { t.colorSpace = SRGBColorSpace; t.anisotropy = 8; }
-    this.tex = [front, back, face];
-
-    const K = this.kit, T = this.T, metal = new Color(T.metal);
-    K.fm.map = front; K.fm.emissiveMap = front; K.bm.map = back;
-    // 밝기는 값(uniform)만 바꾼다 — 셰이더를 다시 굽지 않는다
-    const gain = o.print ?? 1;
-    K.fm.color.setScalar(gain); K.fm.emissiveIntensity = .5 * gain;
-    K.cm.map = face; K.cm.bumpMap = face;
-    // 카드 테두리는 판(피날레면 피날레 금), 메달은 등급 — 피날레의 D 메달은 은이다
-    K.edge.color.copy(metal);
-    const medal = new Color(TIER[tierOf(o.grade, false)].metal);
-    for (const m of [K.cm, K.side]) m.color.copy(medal);
+    const K = this.kit, T = this.T;
+    if (K.ready) { await loadBake([o.grade]); if (my !== this.token) return; }
+    this.tex = K.dress(o, img, T.metal);
     K.coin.scale.setScalar(.001);
 
     this.rays.u.uCol.value.set(T.ray); this.rays2.u.uCol.value.set(T.ray2);
@@ -208,7 +277,7 @@ class Stage implements Runner {
     this.live = false;
     const K = this.kit;
     for (const x of [K.card, K.coin, K.shadow]) x.visible = false;
-    K.fm.map = K.ph; K.fm.emissiveMap = K.ph; K.bm.map = K.ph; K.cm.map = K.ph; K.cm.bumpMap = K.ph;
+    K.bare();
     this.tex.forEach((t) => t.dispose()); this.tex = [];
     this.conf.parkAll();
   }
@@ -267,7 +336,9 @@ class Stage implements Runner {
     c.rotation.x = -(1 - eOutCubic(k)) + (k >= 1 ? Math.sin(settle * .9) * .045 : 0);
     if (k >= 1) c.position.y += Math.sin(settle * 1.3) * 7;
     c.scale.setScalar(.5 + .5 * eOutBack(k));
-    K.shadow.position.set(this.cardAt.x + 10, this.cardAt.y - 26, -60);
+    // 그늘은 늘 카드 뒤에 — 뒤집히는 동안 카드 한쪽이 그늘 판보다 뒤로 가면 뒷면에 회색 삼각형이 걸린다
+    const back = (Math.abs(Math.sin(c.rotation.y)) + Math.abs(Math.sin(c.rotation.x))) * this.cardSize * .55 * c.scale.x;
+    K.shadow.position.set(this.cardAt.x + 10, c.position.y - 26, c.position.z - 60 - back);
     K.shadow.scale.set(this.cardSize * 1.5, this.cardSize * 1.5, 1);
     K.shMat.opacity = (this.opts?.dark ? .7 : .42) * eOutCubic(k);
 

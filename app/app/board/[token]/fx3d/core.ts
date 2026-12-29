@@ -77,10 +77,11 @@ export function loadImg(src: string) {
 export const VS_UV = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
 
 /** 빛줄기 — 뒤에서 천천히 도는 방사형 빛 */
-export function makeRays() {
+/** far: 늘 맨 뒤에 그린다 — 멀리서 날아오는 카드가 빛줄기 판을 뚫고 지나가면 카드에 빛이 비스듬히 잘려 얹힌다 */
+export function makeRays(far = false) {
   const u = { uTime: { value: 0 }, uAmp: { value: 0 }, uN: { value: 9 }, uCol: { value: new Color('#FFD27A') }, uSpin: { value: 1 } };
   const m = new ShaderMaterial({
-    uniforms: u, vertexShader: VS_UV, transparent: true, depthWrite: false, blending: AdditiveBlending,
+    uniforms: u, vertexShader: far ? VS_UV.replace(/\}$/, 'gl_Position.z = gl_Position.w * .9999; }') : VS_UV, transparent: true, depthWrite: false, blending: AdditiveBlending,
     fragmentShader: `
       uniform float uTime; uniform float uAmp; uniform float uN; uniform vec3 uCol; uniform float uSpin;
       varying vec2 vUv;

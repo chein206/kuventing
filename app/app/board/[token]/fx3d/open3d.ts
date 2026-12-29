@@ -15,15 +15,17 @@
 import {
   AdditiveBlending, AmbientLight, BufferAttribute, BufferGeometry, CanvasTexture, Color, DirectionalLight,
   DoubleSide, DynamicDrawUsage, Group, LineBasicMaterial, LineSegments, Mesh, PerspectiveCamera, PlaneGeometry,
-  Points, Scene, ShaderMaterial, SRGBColorSpace, type Texture, Vector2, Vector3,
+  Points, Scene, ShaderMaterial, SRGBColorSpace, type Texture, Vector2, Vector3, Vector4,
 } from 'three';
 import {
   c01, Confetti, eIn, eOutBack, eOutCubic, FOV, getGl, type Gl, loadImg, makeBokeh, makeRays, rnd, type Runner,
   sstep, TIER, type TierDef, VS_UV,
 } from './core';
-import { letterAt, letterHeight, SLIP_W, slipCanvas, ticketCanvas, type SlipInfo, type TicketInfo } from './paint';
+import { bakedReady, FOIL, letterTex, loadBake, metalTex, PAPER_REPEAT, paperTex } from './baked';
+import { bakedAt, letterAt, letterHeight, metalOf, SLIP_W, slipCanvas, ticketCanvas, type SlipInfo, type TicketInfo } from './paint';
 export { primeSlips } from './paint';
 import type { Art } from '@/lib/boardArt';
+import { bakeOn } from '@/lib/fxSwitch';
 import { tierOf, type Tier } from '../grade';
 
 /** 이만큼 열면 나머지는 저절로 열린다 — 글자는 87% 쯤에서 다 드러나고, 그 뒤는 빈 여백이다 */
@@ -119,10 +121,18 @@ const TICKET_FS = `
   uniform sampler2D map; uniform vec3 uBack; uniform vec3 uL; uniform float uOpacity;
   uniform float uC; uniform float uW; uniform float uK; uniform float uSeam; uniform float uTime;
   varying vec2 vUv; varying vec3 vN; varying float vShade;
+  #ifdef BAKE
+  uniform sampler2D pmap; uniform vec2 uPap;
+  #endif
   void main(){
     vec4 tc = texture2D(map, vUv);
     if(tc.a < 0.5) discard;
     vec3 n = normalize(vN); if(!gl_FrontFacing) n = -n;
+    #ifdef BAKE
+    // 넘어간 뒷면의 종이결 — 앞면은 원판 사진에 이미 결이 있다
+    vec4 pt = texture2D(pmap, vUv * uPap);
+    if(!gl_FrontFacing) n = normalize(n + vec3((pt.rg - 0.502) * 0.7, 0.0));
+    #endif
     // 뒷면은 인쇄가 없는 종이 — 앞면 그림의 밝기만 살짝 비친다
     vec3 base = gl_FrontFacing ? tc.rgb : uBack * (0.82 + 0.18 * tc.r);
     vec3 L = normalize(uL);
@@ -186,6 +196,54 @@ const FLOOR_FS = `
     float seam = (exp(-gap * gap / (256.0 * uK * uK)) * 0.6 + exp(-gap * gap / (1521.0 * uK * uK)) * 0.12)
       * li * breathe;
     gl_FragColor = vec4(surf * (0.45 + 0.65 * diff) * sh + vec3(1.0, 0.8, 0.5) * rim * (0.5 + 0.9 * inside)
+      + vec3(1.0, 0.82, 0.55) * spill + vec3(1.0, 0.9, 0.7) * seam, 1.0);
+    #include <colorspace_fragment>
+  }`;
+/**
+ * 바닥(구운 재료) — FLOOR_FS 와 같은 장면인데, 글자의 깎인 모서리 · 둘레 그늘은 구운 것(bmap)을 읽고
+ * 다 열렸을 때의 박은 금속 공에 비친 스튜디오(mcap)에서 색을 찾는다. 종이는 결(pmap)이 새는 빛에 걸린다.
+ * uBox 는 쪽지에서 글자 판이 앉는 자리(왼쪽 아래 xy, 1/폭, 1/높이) — 판 밖은 평평한 값으로 이어진다
+ */
+const FLOOR2_FS = `
+  uniform sampler2D map; uniform sampler2D bmap; uniform sampler2D pmap; uniform sampler2D mcap;
+  uniform vec4 uBox; uniform vec2 uPap; uniform vec2 uTilt;
+  uniform float uFold; uniform float uW; uniform float uH; uniform float uLeak; uniform float uFoil; uniform float uTime;
+  uniform float uK; uniform vec3 uL;
+  varying vec2 vUv;
+  void main(){
+    vec4 tc = texture2D(map, vUv);
+    if(tc.a < 0.5) discard;
+    vec2 q = clamp((vUv - uBox.xy) * uBox.zw, 0.0, 1.0);
+    vec4 b = texture2D(bmap, q);
+    vec4 pt = texture2D(pmap, vUv * uPap);
+    float foilA = b.b * uFoil;
+    vec2 bn = (b.rg - 0.502) * 2.0;
+    vec2 nn = bn + (pt.rg - 0.502) * mix(0.42, 0.05, foilA);
+    vec3 n = vec3(nn, sqrt(max(0.06, 1.0 - dot(nn, nn))));
+    vec3 L = normalize(uL);
+    float diff = max(dot(n, L), 0.0);
+    vec3 P = vec3(vUv.x * uW, vUv.y * uH, 0.0);
+    vec3 F = vec3(uFold + 22.0 * uK, uH * 0.5, 55.0 * uK);
+    vec3 ld = F - P; float dist = length(ld); ld /= dist;
+    float rim = max(dot(n, ld), 0.0) * exp(-dist / (150.0 * uK)) * uLeak;
+    float d = uFold - P.x;
+    float sh = d > 0.0 ? 1.0 - 0.5 * exp(-d / (55.0 * uK)) : 1.0;
+    // 종이 — 박이 차오르기 전에는 눌린 자국이라 그늘도 옅다
+    vec3 paper = tc.rgb * mix(1.0, b.a, mix(0.3, 0.75, uFoil)) * mix(1.0, 0.9, b.b * (1.0 - uFoil)) * (0.45 + 0.65 * diff);
+    // 금박 — 면이 보는 쪽의 색을 금속 공에서 찾는다. 평평한 면도 자리마다 조금씩 다른 곳을 비춘다
+    vec2 m = nn * ${FOIL.bend} + (q - 0.5) * vec2(${FOIL.px}, ${FOIL.py}) + uTilt;
+    m *= min(1.0, 0.47 / max(length(m), 0.001));
+    vec3 foil = texture2D(mcap, m + 0.5).rgb;
+    float sweep = exp(-pow((vUv.x + (1.0 - vUv.y) * 0.18 - (fract(uTime * 0.32) * 1.9 - 0.4)) * 9.0, 2.0));
+    foil += foil * sweep * 0.7;
+    vec3 surf = mix(paper, foil, foilA) * sh;
+    float breathe = (0.9 + 0.1 * sin(uTime * 23.0)) * (0.35 + 0.65 * sin(vUv.y * 3.14159));
+    float spill = d > 0.0 ? exp(-d / (80.0 * uK)) * uLeak * 0.09 * breathe : 0.0;
+    float gap = d - 42.0 * uK * 1.4;
+    float li = uLeak > 0.0 ? uLeak + 0.45 : 0.0;
+    float seam = (exp(-gap * gap / (256.0 * uK * uK)) * 0.6 + exp(-gap * gap / (1521.0 * uK * uK)) * 0.12)
+      * li * breathe;
+    gl_FragColor = vec4(surf + vec3(1.0, 0.8, 0.5) * rim * (0.5 + 0.7 * b.b)
       + vec3(1.0, 0.82, 0.55) * spill + vec3(1.0, 0.9, 0.7) * seam, 1.0);
     #include <colorspace_fragment>
   }`;
@@ -278,6 +336,13 @@ class OpenScene implements Runner {
     uFold: { value: 0 }, uW: { value: 560 }, uH: { value: 298 }, uLeak: { value: 0 }, uFoil: { value: 0 }, uTime: { value: 0 },
     uK: { value: 1 }, uMetal: { value: new Color('#D9B45C') }, uL: { value: new Vector3(-.45, .5, .75).normalize() },
   };
+  /** 구운 재료를 쓴다(lib/fxSwitch.ts) — 재질을 만들 때 정해지고 도중에 안 바뀐다 */
+  private bake = bakeOn();
+  private bakeU = {
+    pmap: { value: null as Texture | null }, uPap: { value: new Vector2(PAPER_REPEAT, PAPER_REPEAT / 1.877) },
+    bmap: { value: null as Texture | null }, mcap: { value: null as Texture | null },
+    uBox: { value: new Vector4(0, 0, 1, 1) }, uTilt: { value: new Vector2() },
+  };
   private tex: Texture[] = [];
   private floorTex: Texture[] = [];
   private warming: Promise<unknown> | null = null;
@@ -320,9 +385,12 @@ class OpenScene implements Runner {
     const dot = document.createElement('canvas'); dot.width = dot.height = 1;
     this.ph = new CanvasTexture(dot);
     this.tickU.map.value = this.ph; this.floorU.map.value = this.ph; this.floorU.hmap.value = this.ph;
+    this.bakeU.bmap.value = this.bakeU.pmap.value = this.bakeU.mcap.value = this.ph;
+    const bu = this.bakeU, extra: Record<string, { value: unknown }> = this.bake ? { pmap: bu.pmap, uPap: bu.uPap } : {};
 
     this.ticket = new Mesh(new PlaneGeometry(1, 1), new ShaderMaterial({
-      uniforms: this.tickU, vertexShader: TICKET_VS, fragmentShader: TICKET_FS, side: DoubleSide, transparent: true,
+      uniforms: { ...this.tickU, ...extra }, vertexShader: TICKET_VS, fragmentShader: TICKET_FS, side: DoubleSide, transparent: true,
+      defines: this.bake ? { BAKE: 1 } : {},
     }));
     this.ticket.renderOrder = 2;
     /*
@@ -332,7 +400,8 @@ class OpenScene implements Runner {
      * 바닥은 깊이를 남기지 않는다. 새는 빛은 바닥 셰이더 안에서 그린다(FLOOR_FS 의 spill)
      */
     this.floor = new Mesh(new PlaneGeometry(1, 1), new ShaderMaterial({
-      uniforms: this.floorU, vertexShader: VS_UV, fragmentShader: FLOOR_FS, transparent: true, depthWrite: false,
+      uniforms: this.bake ? { ...this.floorU, ...bu } : this.floorU, vertexShader: VS_UV,
+      fragmentShader: this.bake ? FLOOR2_FS : FLOOR_FS, transparent: true, depthWrite: false,
     }));
     this.floor.renderOrder = 1;
     this.group.add(this.floor, this.ticket);
@@ -345,7 +414,13 @@ class OpenScene implements Runner {
 
   /** 셰이더를 미리 굽는다 — 상품 목록 · 티켓 고르기 동안 불러 둔다 */
   warm() {
-    if (!this.warming) this.warming = this.gl.compile(this.scene, this.cam);
+    if (!this.warming) this.warming = (async () => {
+      if (this.bake) {
+        await loadBake();
+        this.bakeU.pmap.value = paperTex(); this.bakeU.mcap.value = metalTex('gold');
+      }
+      await this.gl.compile(this.scene, this.cam);
+    })();
     return this.warming;
   }
 
@@ -395,21 +470,36 @@ class OpenScene implements Runner {
   /** 결과가 왔다 — 바닥에 등급 쪽지를 깔고 등급 글자를 양각으로 숨긴다 */
   setResult(grade: string, tier: Tier, slip: SlipInfo) {
     if (!this.opts) return;
+    // 구운 글자는 고르는 동안 받아 둔다(primeSlips). 아직이면 받고 나서 깐다 — 그동안 손잡이는 잠겨 있다
+    if (this.bake && !bakedReady(grade)) {
+      const my = this.token;
+      loadBake([grade]).then(() => { if (my === this.token) this.setResult(grade, tier, slip); });
+      return;
+    }
     this.T = TIER[tier];
     const map = new CanvasTexture(slipCanvas(grade, slip, false, this.ratio));
     map.colorSpace = SRGBColorSpace; map.anisotropy = 8;
-    const hc = letterHeight(grade, this.ratio);
-    const hmap = new CanvasTexture(hc);
+    const H = Math.round(SLIP_W / this.ratio), L = this.bake ? bakedAt(H) : letterAt(H);
+    let hmap: Texture;
+    if (this.bake) {
+      hmap = letterTex(grade);
+      this.bakeU.bmap.value = hmap; this.bakeU.mcap.value = metalTex(metalOf(grade));
+      this.bakeU.uBox.value.set((L.x - L.size / 2) / SLIP_W, 1 - (L.y + L.size / 2) / H, SLIP_W / L.size, H / L.size);
+      this.bakeU.uPap.value.set(PAPER_REPEAT, PAPER_REPEAT / this.ratio);
+    } else {
+      const hc = letterHeight(grade, this.ratio);
+      hmap = new CanvasTexture(hc);
+      this.floorU.hmap.value = hmap;
+      this.floorU.uTex.value.set(2.2 / hc.width, 2.2 / hc.height);
+    }
     this.floorTex.forEach((t) => t.dispose());
     this.floorTex = [map, hmap];
-    this.floorU.map.value = map; this.floorU.hmap.value = hmap;
-    this.floorU.uTex.value.set(2.2 / hc.width, 2.2 / hc.height);
+    this.floorU.map.value = map;
     // 글자에 차오르는 박은 그 표의 등급 금속 — 피날레여도 D 는 은이다(결과 카드 뒷면 쪽지와 같은 색)
     this.floorU.uMetal.value.set(TIER[tierOf(grade, false)].metal);
     // 빛 색은 여기서 바꾸지 않는다 — 다 열리기 전에 등급이 새지 않게(fin 에서 바꾼다)
     this.conf.setTier(this.T);
     // 글자 가운데 — 쪽지 위의 비율로 들고 있다가 표 크기가 정해지면 좌표로 바꾼다
-    const H = Math.round(SLIP_W / this.ratio), L = letterAt(H);
     this.letterL.set(L.x / SLIP_W, 1 - L.y / H, 0);
     this.gl.r.initTexture(map); this.gl.r.initTexture(hmap);
     this.ready = true;
@@ -472,7 +562,7 @@ class OpenScene implements Runner {
   private release() {
     this.live = false; this.ready = false;
     this.group.visible = false;
-    this.tickU.map.value = this.ph; this.floorU.map.value = this.ph; this.floorU.hmap.value = this.ph;
+    this.tickU.map.value = this.ph; this.floorU.map.value = this.ph; this.floorU.hmap.value = this.ph; this.bakeU.bmap.value = this.ph;
     this.tex.forEach((t) => t.dispose()); this.tex = [];
     this.floorTex.forEach((t) => t.dispose()); this.floorTex = [];
     this.sparks.clear(); this.conf.parkAll();
@@ -592,6 +682,8 @@ class OpenScene implements Runner {
       this.bok.u.uCol.value.copy(this.plainBok).lerp(this.tierBok, kc);
       if (!this.sent && this.ft >= HOLD) { this.sent = true; o.done(); }
     }
+    // 쪽지가 기울면 박에 비친 빛이 글자를 타고 흐른다
+    if (this.bake) this.bakeU.uTilt.value.set(Math.sin(t * .8) * .06, this.group.rotation.x * .9);
     this.group.updateMatrixWorld(true);
     this.letterW.set((this.letterL.x - .5) * TW, (this.letterL.y - .5) * TH, 0);
     this.group.localToWorld(this.letterW);

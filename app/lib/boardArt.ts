@@ -68,6 +68,9 @@ export type Photo = {
   print?: number;
 };
 
+/** 결과 카드의 액자 — 사진 둘레 종이, 그 위의 가는 줄('r,g,b'), 그림(교환권) 바탕, 쪽지가 앉는 뒷면(가운데 · 가장자리) */
+export type Frame = { paper: string; line: string; mat: string; ground: [string, string] };
+
 export type Art = {
   /** 종이색 */
   pap: string;
@@ -103,6 +106,10 @@ export type Art = {
    * 뭉개진다. 그래서 미니 칸 전용 원판을 따로 둔다.
    */
   photo?: Photo;
+  /** 등급 쪽지 종이 — 없으면 photo.slip, 그것도 없으면 크라프트 (lib/fxSwitch.ts slipOf) */
+  slip?: Photo['slip'];
+  /** 결과 카드 액자 (lib/fxSwitch.ts frameOf) */
+  frame?: Frame;
   /**
    * 피날레 보너스 검인. 없으면 황동 검인(/art/seal-last.svg), null 이면 안 찍는다.
    * 황동은 활판 · 크라프트 판의 말이다 — 브랜드 판(아르벤 · 뷰티)에서는 금단추처럼 떠 보였다(사장님 10-05)
@@ -144,7 +151,43 @@ const KRAFT = grain(0.82, 4, 7, [0.29, 0.22, 0.13], 0.62);
 /** 한지 — 결이 성기고 부드럽다 */
 const HANJI = grain(0.42, 3, 11, [0.34, 0.28, 0.18], 0.44);
 
-const WEST = (pap: string): Art => ({
+/* ------------------------------------------------------------
+   개봉 쪽지 · 결과 액자의 재료 — 판마다 자기 종이를 쓴다.
+   예전에는 브랜드 판만 달랐고 나머지는 모두 같은 크라프트라, 남색 판에서도 갈색 쪽지가 나왔다
+------------------------------------------------------------ */
+const DARK_GROUND: [string, string] = ['#2A241C', '#100E0B'];
+const FRAME_KRAFT: Frame = { paper: '#E6D9BE', line: '43,33,24', mat: '#202024', ground: DARK_GROUND };
+type Skin = Pick<Art, 'slip' | 'frame'>;
+const SKIN = {
+  darkWest: { frame: FRAME_KRAFT },
+  /** 한지 + 주홍 전각 */
+  darkEast: {
+    slip: { from: '#F4EDDC', to: '#E4D9C0', ink: '51,41,28', grain: '86,70,44', line: '178,58,43' },
+    frame: { paper: '#F0E8D6', line: '150,44,32', mat: '#241714', ground: ['#2E1B16', '#120A08'] },
+  },
+  lightWest: {
+    slip: { from: '#F4EBD8', to: '#E3D5B6', ink: '43,33,24', grain: '70,52,30', line: '88,66,40' },
+    frame: { paper: '#F7F0E0', line: '74,58,38', mat: '#EADFC8', ground: ['#F4ECDD', '#D9CBB0'] },
+  },
+  lightEast: {
+    slip: { from: '#FAF6EA', to: '#EBE1C9', ink: '51,41,28', grain: '86,70,44', line: '178,58,43' },
+    frame: { paper: '#FBF7EC', line: '160,52,38', mat: '#EFE6D2', ground: ['#F8F2E4', '#E2D7BE'] },
+  },
+  brass: {
+    slip: { from: '#F5EACB', to: '#DEC793', ink: '78,56,12', grain: '110,82,26', line: '166,128,44' },
+    frame: { paper: '#EBDCB2', line: '126,95,24', mat: '#221E16', ground: ['#2C2513', '#110E07'] },
+  },
+  /** 남색 바탕에 금선 */
+  classic: {
+    slip: { from: '#2A3E70', to: '#18264A', ink: '239,224,184', grain: '255,255,255', line: '201,162,75' },
+    frame: { paper: '#1E2E52', line: '201,162,75', mat: '#16233F', ground: ['#22335C', '#0F1930'] },
+  },
+  arven: { frame: { paper: '#14171C', line: '92,132,226', mat: '#202024', ground: ['#1B2029', '#090B0F'] } },
+  beauty: { frame: { paper: '#FBF1EC', line: '183,110,121', mat: '#E4C9BF', ground: ['#FBF3EF', '#E9D2C8'] } },
+} satisfies Record<string, Skin>;
+
+const WEST = (pap: string, skin: Skin): Art => ({
+  ...skin,
   pap,
   ink: '#2B2118',
   numc: '#2B2118',
@@ -156,7 +199,8 @@ const WEST = (pap: string): Art => ({
   perf: 0.85, stamp: 0.9,
 });
 
-const EAST = (pap: string): Art => ({
+const EAST = (pap: string, skin: Skin): Art => ({
+  ...skin,
   pap,
   ink: '#33291C',
   numc: '#33291C',
@@ -181,6 +225,7 @@ const EAST = (pap: string): Art => ({
  * 둘 다 아닌 것이 된다.
  */
 const CLASSIC: Art = {
+  ...SKIN.classic,
   pap: '#1E2E52',
   ink: '#C9A24B',
   numc: '#EFE0B8',
@@ -242,13 +287,15 @@ const PHOTO_BEAUTY: Photo = {
   dim: 'rgba(74,35,56,.32)', mat: '#E4C9BF', print: 0.8,
   slip: { from: '#FBF3EF', to: '#EFDBD2', ink: '74,35,56', grain: '120,72,86', line: '168,98,112' },
 };
-const BRAND_ART = (photo: Photo, pap: string, numc: string, numFont: string): Art => ({
+const BRAND_ART = (photo: Photo, pap: string, numc: string, numFont: string, skin: Skin): Art => ({
+  ...skin,
   pap, ink: numc, numc, numFont, radius: 5,
   band: 0, bandSrc: '', ros: 0, rosSrc: '', grain: 0, grainSrc: '', perf: 0, stamp: 0,
   photo, finSeal: null,
 });
 
-const PHOTO_ART = (photo: Photo, ink: string, radius: number): Art => ({
+const PHOTO_ART = (photo: Photo, ink: string, radius: number, skin: Skin): Art => ({
+  ...skin,
   pap: '#D3C1A1',
   ink,
   numc: ink,
@@ -278,42 +325,42 @@ export const THEMES: ThemeDef[] = [
     label: '어두운 판 · 서양 활판',
     note: '검은 판에 크라프트 표. 밤 장사 · 라멘 · 바',
     dark: true,
-    art: WEST('#D3C1A1'),
+    art: WEST('#D3C1A1', SKIN.darkWest),
   },
   {
     key: 'dark-east',
     label: '어두운 판 · 동양 인찰',
     note: '한지 표에 주홍 전각. 일식 · 한식 · 전통주',
     dark: true,
-    art: EAST('#E6DCC6'),
+    art: EAST('#E6DCC6', SKIN.darkEast),
   },
   {
     key: 'light-west',
     label: '밝은 판 · 서양 활판',
     note: '낮에 유리창 밖에서 가장 잘 읽힌다. 카페 · 베이커리 · 분식',
     dark: false,
-    art: WEST('#C8B58F'),
+    art: WEST('#C8B58F', SKIN.lightWest),
   },
   {
     key: 'light-east',
     label: '밝은 판 · 동양 인찰',
     note: '한지 판에 한지 표. 테두리와 도장으로만 가른다',
     dark: false,
-    art: EAST('#DCD0B2'),
+    art: EAST('#DCD0B2', SKIN.lightEast),
   },
   {
     key: 'photo-letterpress',
     label: '사진 판 · 활판 입장권',
     note: '진짜 종이를 찍어 얹었다. 참나무 판 위 · 밀랍 봉인',
     dark: true,
-    art: PHOTO_ART(PHOTO_LETTERPRESS, '#2B2118', 10),
+    art: PHOTO_ART(PHOTO_LETTERPRESS, '#2B2118', 10, SKIN.darkWest),
   },
   {
     key: 'photo-brass',
     label: '사진 판 · 황동 포일',
     note: '포일이 각도에 따라 색이 변한다. 상등 판',
     dark: true,
-    art: PHOTO_ART(PHOTO_BRASS, '#7E5F18', 2),
+    art: PHOTO_ART(PHOTO_BRASS, '#7E5F18', 2, SKIN.brass),
   },
   {
     key: 'classic',
@@ -327,7 +374,7 @@ export const THEMES: ThemeDef[] = [
     label: '브랜드 · 아르벤 EV 시승',
     note: '블랙 키 카드 · 일렉트릭 블루 · 카본 바닥 (데모 가상 브랜드)',
     dark: true,
-    art: BRAND_ART(PHOTO_ARVEN, '#14171C', '#EEF1F6', "'Pretendard','Apple SD Gothic Neo','Malgun Gothic',sans-serif"),
+    art: BRAND_ART(PHOTO_ARVEN, '#14171C', '#EEF1F6', "'Pretendard','Apple SD Gothic Neo','Malgun Gothic',sans-serif", SKIN.arven),
     brand: true,
   },
   {
@@ -335,7 +382,7 @@ export const THEMES: ThemeDef[] = [
     label: '브랜드 · 뷰티성분사전 팝업',
     note: '블러시 성분 카드 · 로즈골드 · 흰 대리석 바닥',
     dark: false,
-    art: BRAND_ART(PHOTO_BEAUTY, '#F3E3DC', '#4A2338', "Georgia,'Times New Roman',serif"),
+    art: BRAND_ART(PHOTO_BEAUTY, '#F3E3DC', '#4A2338', "Georgia,'Times New Roman',serif", SKIN.beauty),
     brand: true,
   },
 ];

@@ -4,7 +4,9 @@
  * 이미지 파일로 두지 않는 이유: 쪽지에는 매장 이름·회차 제목·표 번호가 들어가고
  * 메달에는 등급 글자가 들어간다. 매장마다·뽑을 때마다 달라서 그때 그린다.
  */
-import type { Art } from '@/lib/boardArt';
+import type { Art, Frame } from '@/lib/boardArt';
+import { bakeOn } from '@/lib/fxSwitch';
+import { foilLetter, grainOver, loadBake, PAPER_REPEAT } from './baked';
 
 export const SLIP_W = 1600;
 export const SLIP_H = Math.round(SLIP_W / 1.877);
@@ -17,7 +19,7 @@ export const METAL: Record<string, string[]> = {
   copper: ['#7A4A2A', '#F3C9A2', '#C08A5A', '#FFE0C8', '#9C6A3E'],
   silver: ['#6E7682', '#F1F4F8', '#AEB5C0', '#FFFFFF', '#8C94A0'],
 };
-export const metalOf = (grade: string) =>
+export const metalOf = (grade: string): 'gold' | 'copper' | 'silver' =>
   grade === 'A' || grade === 'B' ? 'gold' : grade === 'C' ? 'copper' : 'silver';
 
 const KO = '"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif';
@@ -52,8 +54,10 @@ function contain(g: CanvasRenderingContext2D, img: HTMLImageElement | HTMLCanvas
  */
 export type SlipPaper = { from: string; to: string; ink: string; grain: string; line: string };
 const KRAFT: SlipPaper = { from: '#ECE2CB', to: '#DCCDAE', ink: '43,33,24', grain: '70,52,30', line: '58,46,34' };
-export type SlipInfo = { store: string; title: string; no: number | null; paper?: SlipPaper };
+export type SlipInfo = { store: string; title: string; no: number | null; paper?: SlipPaper; frame?: Frame };
 
+/** 구운 글자 — 그림의 가운데가 글자의 가운데라서 쪽지 한가운데 높이에 앉힌다(글꼴로 그릴 때는 기준선 때문에 조금 내려가 있었다) */
+export const bakedAt = (H: number) => ({ x: LETTER.x, y: Math.round(H * .492), size: 720 });
 /** 등급 글자 자리 — 쪽지 높이(표 비율)에 맞춘다. 활판 1.877 · 황동 1.891 · 벡터 표 2 */
 export const letterAt = (H: number) => ({ x: LETTER.x, y: Math.round(H * (LETTER.y / SLIP_H)), size: LETTER.size });
 
@@ -90,7 +94,10 @@ export function slipCanvas(grade: string, info: SlipInfo, revealed: boolean, rat
     g.fillStyle = ink(0.82); g.font = '700 58px ' + SERIF; g.fillText('NO. ' + info.no, 112, 556);
   }
 
-  if (revealed) {
+  if (revealed && bakeOn()) {
+    const B = bakedAt(H);
+    g.drawImage(foilLetter(grade, metalOf(grade)), B.x - B.size / 2, B.y - B.size / 2, B.size, B.size);
+  } else if (revealed) {
     const pal = METAL[metalOf(grade)];
     const lg = g.createLinearGradient(L.x - 260, L.y - 280, L.x + 260, L.y + 280);
     pal.forEach((col, i) => lg.addColorStop(i / (pal.length - 1), col));
@@ -108,6 +115,7 @@ export function slipCanvas(grade: string, info: SlipInfo, revealed: boolean, rat
  */
 const paper = new Map<string, HTMLCanvasElement>();
 function slipPaper(H: number, p: SlipPaper = KRAFT) {
+  const bake = bakeOn();
   const key = H + '|' + p.from + '|' + p.ink;
   const hit = paper.get(key);
   if (hit) return hit;
@@ -118,7 +126,8 @@ function slipPaper(H: number, p: SlipPaper = KRAFT) {
   const bg = g.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0, p.from); bg.addColorStop(1, p.to);
   g.fillStyle = bg; g.fillRect(0, 0, W, H);
-  for (let i = 0; i < 16000; i++) {
+  if (bake) grainOver(g, W, H, W / PAPER_REPEAT);
+  else for (let i = 0; i < 16000; i++) {
     g.fillStyle = 'rgba(' + p.grain + ',' + (Math.random() * 0.06).toFixed(3) + ')';
     g.fillRect(Math.random() * W, Math.random() * H, 1 + Math.random() * 2, 1);
   }
@@ -166,16 +175,18 @@ const primed = new Set<string>();
 export function primeSlips(ratio: number, grades: string[], info: SlipInfo) {
   const H = Math.round(SLIP_W / ratio);
   const words = info.store + '|' + info.title + '|' + (info.paper?.from ?? '');
-  const jobs = [
+  const bake = bakeOn();
+  const jobs: (() => void)[] = [
     () => slipPaper(H, info.paper),
     // 결과 카드 뒷면은 표 비율과 상관없이 늘 같은 크기의 쪽지를 쓴다 — 그 바탕도 미리
     () => slipPaper(SLIP_H, info.paper),
-    () => cardGround(true), () => cardGround(false),
+    ...(bake ? [() => { cardGround(true, info.frame); }] : [() => { cardGround(true); }, () => { cardGround(false); }]),
     () => { if (!primed.has(words)) { slipCanvas('A', info, false, ratio); primed.add(words); } },
-    ...grades.map((gr) => () => letterHeight(gr, ratio)),
+    ...grades.map((gr) => () => { if (bake) foilLetter(gr, metalOf(gr)); else letterHeight(gr, ratio); }),
   ];
   const next = () => { const j = jobs.shift(); if (!j) return; j(); idle(next); };
-  idle(next);
+  // 구운 재료를 먼저 받는다 — 종이결이 없을 때 그린 바탕이 남지 않게
+  if (bake) loadBake(grades).then(() => idle(next)); else idle(next);
 }
 
 /**
@@ -366,22 +377,24 @@ export function ticketCanvas(art: Art, t: TicketInfo, im: TicketImgs) {
   return c;
 }
 
-const grounds = new Map<boolean, HTMLCanvasElement>();
+const grounds = new Map<string, HTMLCanvasElement>();
 /** 카드 뒷면 바탕 — 점 7,000개가 무거워 어두운 판 · 밝은 판 하나씩만 그려 두고 베껴 쓴다 */
-function cardGround(dark: boolean) {
-  const hit = grounds.get(dark);
+function cardGround(dark: boolean, f?: Frame) {
+  const key = f ? f.ground.join() + f.line : String(dark);
+  const hit = grounds.get(key);
   if (hit) return hit;
   const S = 1024, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d')!;
   const bg = g.createRadialGradient(S / 2, S / 2, 40, S / 2, S / 2, S * 0.75);
-  bg.addColorStop(0, dark ? '#2A241C' : '#F4ECDD'); bg.addColorStop(1, dark ? '#100E0B' : '#D9CBB0');
+  bg.addColorStop(0, f ? f.ground[0] : dark ? '#2A241C' : '#F4ECDD'); bg.addColorStop(1, f ? f.ground[1] : dark ? '#100E0B' : '#D9CBB0');
   g.fillStyle = bg; g.fillRect(0, 0, S, S);
-  for (let i = 0; i < 7000; i++) {
+  if (f) grainOver(g, S, S, S / 3, .7);
+  else for (let i = 0; i < 7000; i++) {
     g.fillStyle = (dark ? 'rgba(255,230,180,' : 'rgba(90,70,40,') + (Math.random() * 0.035).toFixed(3) + ')';
     g.fillRect(Math.random() * S, Math.random() * S, 2, 2);
   }
-  g.strokeStyle = dark ? 'rgba(201,162,75,.55)' : 'rgba(156,114,38,.6)'; g.lineWidth = 4; g.strokeRect(26, 26, S - 52, S - 52);
-  grounds.set(dark, c);
+  g.strokeStyle = f ? 'rgba(' + f.line + ',.6)' : dark ? 'rgba(201,162,75,.55)' : 'rgba(156,114,38,.6)'; g.lineWidth = 4; g.strokeRect(26, 26, S - 52, S - 52);
+  grounds.set(key, c);
   return c;
 }
 /**
@@ -391,7 +404,7 @@ function cardGround(dark: boolean) {
 export function cardBackCanvas(grade: string, info: SlipInfo, dark = true) {
   const S = 1024, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d')!;
-  g.drawImage(cardGround(dark), 0, 0);
+  g.drawImage(cardGround(dark, info.frame), 0, 0);
   contain(g, slipCanvas(grade, info, true), 56, 56, S - 112, S - 112);
   return c;
 }
@@ -436,6 +449,28 @@ export function coinCanvas(letter: string) {
   g.fillStyle = '#4e3f24'; g.font = '700 150px ' + SERIF; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(letter, 0, 10);
   g.restore();
+  return c;
+}
+
+/**
+ * 상품 액자(구운 재료) — 사진은 받은 색 그대로 앉히고, 둘레 종이만 판을 따른다.
+ * 사진 둘레의 밝은 선은 두꺼운 액자 종이를 비스듬히 자른 면이다
+ */
+export function frameCanvas(img: HTMLImageElement | null, flat: boolean, grade: string, f: Frame) {
+  const S = 1024, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d')!, ins = 44, iw = S - ins * 2;
+  g.imageSmoothingQuality = 'high';
+  g.fillStyle = f.paper; g.fillRect(0, 0, S, S);
+  grainOver(g, S, S, S / 3, .8);
+  g.strokeStyle = 'rgba(' + f.line + ',.55)'; g.lineWidth = 2.5; g.strokeRect(17, 17, S - 34, S - 34);
+  g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(ins - 5, ins - 5, iw + 10, iw + 10);
+  g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(ins - 5, ins - 5, iw + 10, 5); g.fillRect(ins - 5, ins - 5, 5, iw + 10);
+  if (img && !flat) cover(g, img, ins, ins, iw, iw);
+  else {
+    g.fillStyle = f.mat; g.fillRect(ins, ins, iw, iw);
+    if (img) contain(g, img, ins + 40, ins + 40, iw - 80, iw - 80);
+    else g.drawImage(foilLetter(grade, metalOf(grade)), S / 2 - 470, S / 2 - 470, 940, 940);
+  }
   return c;
 }
 

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPE } from 'react';
 import type { DrawResult } from '@/lib/supabase';
 import type { Art } from '@/lib/boardArt';
+import { slipOf } from '@/lib/fxSwitch';
 import * as sfx from '@/lib/sfx';
 import Ticket from './Ticket';
 import { gradeColor, isFlat, tierOf } from './grade';
@@ -177,7 +178,7 @@ function Open3D({
     // 피날레 연출은 보너스가 정해져 있을 때만 — 등급 글자 자체는 그 표의 실제 등급이다
     const finale = pending.isLastOne && !!pending.lastOneName;
     gradeRef.current = pending.grade;
-    sceneRef.current?.setResult(pending.grade, tierOf(pending.grade, finale), { store, title, no: sel, paper: art.photo?.slip });
+    sceneRef.current?.setResult(pending.grade, tierOf(pending.grade, finale), { store, title, no: sel, paper: slipOf(art) });
   }, [ready, pending, store, title, sel, art]);
 
   const start = useCallback((slow: boolean) => {

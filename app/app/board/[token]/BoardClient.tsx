@@ -11,6 +11,7 @@ import MotionAd, { buildScenes, scenesDuration, normPos } from './MotionAd';
 import * as sfx from '@/lib/sfx';
 import { fontOf, loadFont } from '@/lib/fonts';
 import { themeOf, type Art } from '@/lib/boardArt';
+import { frameOf, slipOf } from '@/lib/fxSwitch';
 
 type Ad = {
   title: string; sub?: string; price?: string; image?: string | null;
@@ -342,9 +343,9 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
       m.getOpen()?.warm();
       // 결과가 올 때 그리면 개봉 화면 첫머리가 멈칫한다 — 쪽지 바탕 · 등급별 양각을 고르는 동안 미리
       if (cfg && board) {
-        const ph = themeOf(cfg.theme).art.photo;
-        m.primeSlips(ph?.ratio ?? 2, board.prizes.map((p) => p.grade),
-          { store: storeOf(cfg), title: cfg.title, no: 0, paper: ph?.slip });
+        const art = themeOf(cfg.theme).art;
+        m.primeSlips(art.photo?.ratio ?? 2, board.prizes.map((p) => p.grade),
+          { store: storeOf(cfg), title: cfg.title, no: 0, paper: slipOf(art), frame: frameOf(art) });
       }
     }).catch(() => {});
     import('./fx3d/result3d')
