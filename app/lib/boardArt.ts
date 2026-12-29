@@ -71,6 +71,12 @@ export type Photo = {
 /** 결과 카드의 액자 — 사진 둘레 종이, 그 위의 가는 줄('r,g,b'), 그림(교환권) 바탕, 쪽지가 앉는 뒷면(가운데 · 가장자리) */
 export type Frame = { paper: string; line: string; mat: string; ground: [string, string] };
 
+/**
+ * 개봉 화면의 카운터 바닥 — 사진에서는 무늬만 쓰고 색(tint = 평균 색)은 판이 정한다.
+ * con 무늬 세기, rep 무늬 한 장의 크기(표 폭 대비), gloss 등이 비치는 번들거림, dust 찢기는 선에서 나오는 것
+ */
+export type Desk = { src: string; tint: string; con?: number; rep?: number; gloss?: number; dust: 'spark' | 'paper' | 'pearl' };
+
 export type Art = {
   /** 종이색 */
   pap: string;
@@ -110,6 +116,8 @@ export type Art = {
   slip?: Photo['slip'];
   /** 결과 카드 액자 (lib/fxSwitch.ts frameOf) */
   frame?: Frame;
+  /** 개봉 화면의 카운터 바닥 (lib/fxSwitch.ts deskOf) */
+  desk?: Desk;
   /**
    * 피날레 보너스 검인. 없으면 황동 검인(/art/seal-last.svg), null 이면 안 찍는다.
    * 황동은 활판 · 크라프트 판의 말이다 — 브랜드 판(아르벤 · 뷰티)에서는 금단추처럼 떠 보였다(사장님 10-05)
@@ -157,33 +165,41 @@ const HANJI = grain(0.42, 3, 11, [0.34, 0.28, 0.18], 0.44);
 ------------------------------------------------------------ */
 const DARK_GROUND: [string, string] = ['#2A241C', '#100E0B'];
 const FRAME_KRAFT: Frame = { paper: '#E6D9BE', line: '43,33,24', mat: '#202024', ground: DARK_GROUND };
-type Skin = Pick<Art, 'slip' | 'frame'>;
+type Skin = Pick<Art, 'slip' | 'frame' | 'desk'>;
+const OAK = '/photo/surface-oak.jpg';
 const SKIN = {
-  darkWest: { frame: FRAME_KRAFT },
+  darkWest: { frame: FRAME_KRAFT, desk: { src: OAK, tint: '#4A3524', gloss: .010, dust: 'paper' } },
   /** 한지 + 주홍 전각 */
   darkEast: {
     slip: { from: '#F4EDDC', to: '#E4D9C0', ink: '51,41,28', grain: '86,70,44', line: '178,58,43' },
     frame: { paper: '#F0E8D6', line: '150,44,32', mat: '#241714', ground: ['#2E1B16', '#120A08'] },
+    desk: { src: OAK, tint: '#3E231A', gloss: .012, dust: 'paper' },
   },
   lightWest: {
     slip: { from: '#F4EBD8', to: '#E3D5B6', ink: '43,33,24', grain: '70,52,30', line: '88,66,40' },
     frame: { paper: '#F7F0E0', line: '74,58,38', mat: '#EADFC8', ground: ['#F4ECDD', '#D9CBB0'] },
+    desk: { src: OAK, tint: '#D8C09A', con: .45, dust: 'paper' },
   },
   lightEast: {
     slip: { from: '#FAF6EA', to: '#EBE1C9', ink: '51,41,28', grain: '86,70,44', line: '178,58,43' },
     frame: { paper: '#FBF7EC', line: '160,52,38', mat: '#EFE6D2', ground: ['#F8F2E4', '#E2D7BE'] },
+    desk: { src: OAK, tint: '#E4D6B8', con: .35, dust: 'paper' },
   },
   brass: {
     slip: { from: '#F5EACB', to: '#DEC793', ink: '78,56,12', grain: '110,82,26', line: '166,128,44' },
     frame: { paper: '#EBDCB2', line: '126,95,24', mat: '#221E16', ground: ['#2C2513', '#110E07'] },
+    desk: { src: OAK, tint: '#33241A', gloss: .014, dust: 'spark' },
   },
   /** 남색 바탕에 금선 */
   classic: {
     slip: { from: '#2A3E70', to: '#18264A', ink: '239,224,184', grain: '255,255,255', line: '201,162,75' },
     frame: { paper: '#1E2E52', line: '201,162,75', mat: '#16233F', ground: ['#22335C', '#0F1930'] },
+    desk: { src: OAK, tint: '#2B2A33', con: .8, gloss: .012, dust: 'spark' },
   },
-  arven: { frame: { paper: '#14171C', line: '92,132,226', mat: '#202024', ground: ['#1B2029', '#090B0F'] } },
-  beauty: { frame: { paper: '#FBF1EC', line: '183,110,121', mat: '#E4C9BF', ground: ['#FBF3EF', '#E9D2C8'] } },
+  arven: { frame: { paper: '#14171C', line: '92,132,226', mat: '#202024', ground: ['#1B2029', '#090B0F'] },
+    desk: { src: '/photo/surface-carbon.jpg', tint: '#23282F', con: 1.3, rep: .42, gloss: .022, dust: 'spark' } },
+  beauty: { frame: { paper: '#FBF1EC', line: '183,110,121', mat: '#E4C9BF', ground: ['#FBF3EF', '#E9D2C8'] },
+    desk: { src: '/photo/surface-marble.jpg', tint: '#EFE9E4', con: .75, rep: 1.3, dust: 'pearl' } },
 } satisfies Record<string, Skin>;
 
 const WEST = (pap: string, skin: Skin): Art => ({

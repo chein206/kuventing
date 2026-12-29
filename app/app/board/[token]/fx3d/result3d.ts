@@ -16,7 +16,7 @@ import {
   type TierDef,
 } from './core';
 import type { Frame } from '@/lib/boardArt';
-import { bakeOn } from '@/lib/fxSwitch';
+import { bakeOn, deskOn } from '@/lib/fxSwitch';
 import { coinTex, loadBake, metalTex } from './baked';
 import { cardBackCanvas, coinCanvas, frameCanvas, metalOf, printCanvas, shadowCanvas, type SlipInfo } from './paint';
 import { tierOf, type Tier } from '../grade';
@@ -118,6 +118,8 @@ class Stage implements Runner {
     this.scene.add(new AmbientLight(0xffffff, .7));
     const dl = new DirectionalLight(0xfff0dc, 2.7); dl.position.set(-400, 600, 900); this.scene.add(dl);
     this.conf = new Confetti(this.scene, 680);
+    // 상품 사진 앞으로는 색종이가 지나가지 않는다
+    if (deskOn()) this.conf.front = -40;
     this.kit = this.makeKit();
   }
 

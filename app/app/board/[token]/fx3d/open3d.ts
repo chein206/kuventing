@@ -25,7 +25,9 @@ import { bakedReady, FOIL, letterTex, loadBake, metalTex, PAPER_REPEAT, paperTex
 import { bakedAt, letterAt, letterHeight, metalOf, SLIP_W, slipCanvas, ticketCanvas, type SlipInfo, type TicketInfo } from './paint';
 export { primeSlips } from './paint';
 import type { Art } from '@/lib/boardArt';
-import { bakeOn } from '@/lib/fxSwitch';
+import { bakeOn, deskOf, deskOn, dustOf } from '@/lib/fxSwitch';
+import { type Curl, CURL_GLSL, curlShape, DeskPlane, Dust } from './desk';
+export { primeDesk } from './desk';
 import { tierOf, type Tier } from '../grade';
 
 /** 이만큼 열면 나머지는 저절로 열린다 — 글자는 87% 쯤에서 다 드러나고, 그 뒤는 빈 여백이다 */
@@ -94,10 +96,28 @@ export type OpenOpts = {
  */
 const TICKET_VS = `
   uniform float uC; uniform float uR; uniform float uPhi; uniform float uW; uniform float uK;
-  varying vec2 vUv; varying vec3 vN; varying float vShade;
+  varying vec2 vUv; varying vec3 vN; varying float vShade; varying float vD;
+  #ifdef DESK
+  ${CURL_GLSL}
+  #endif
   void main(){
     vUv = uv;
     vec3 p = position;
+    #ifdef DESK
+    // 접히는 선은 비스듬할 수 있다(uAx 가 그 선에 수직). 선에서 떨어진 거리만큼 종이를 따라가며 자리를 찾는다
+    float d = uC - dot(p.xy, uAx) - uW * 0.5;
+    vD = d;
+    vec3 n = vec3(0.0, 0.0, 1.0);
+    if(d > 0.0){
+      float st = d / 16.0; float x = 0.0; float z = 0.0;
+      for(int i = 0; i < 16; i++){ float a = bend((float(i) + 0.5) * st); x += cos(a) * st; z += sin(a) * st; }
+      p.xy += uAx * (d - x); p.z = z;
+      float a = bend(d); n = vec3(uAx * sin(a), cos(a));
+    }
+    float s = clamp(uC / (30.0 * uK), 0.0, 1.0);
+    // 넘어간 종이가 아직 붙은 쪽에 드리우는 그늘 — 선 바로 옆은 짙고, 덮은 자리까지 옅게 이어진다
+    vShade = d < 0.0 ? 1.0 - s * (0.34 * exp(d / (38.0 * uK)) + 0.2 * exp(d / (150.0 * uK))) : 1.0;
+    #else
     float xl = p.x + uW * 0.5;
     float d = uC - xl;
     vec3 n = vec3(0.0, 0.0, 1.0);
@@ -114,13 +134,15 @@ const TICKET_VS = `
     // 말려 올라간 쪽이 아직 붙은 쪽에 드리우는 그늘
     float s = clamp(uC / (30.0 * uK), 0.0, 1.0);
     vShade = d < 0.0 ? 1.0 - 0.42 * s * exp(d / (60.0 * uK)) : 1.0;
+    vD = d;
+    #endif
     vN = normalize(normalMatrix * n);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
   }`;
 const TICKET_FS = `
   uniform sampler2D map; uniform vec3 uBack; uniform vec3 uL; uniform float uOpacity;
   uniform float uC; uniform float uW; uniform float uK; uniform float uSeam; uniform float uTime;
-  varying vec2 vUv; varying vec3 vN; varying float vShade;
+  varying vec2 vUv; varying vec3 vN; varying float vShade; varying float vD;
   #ifdef BAKE
   uniform sampler2D pmap; uniform vec2 uPap;
   #endif
@@ -131,7 +153,7 @@ const TICKET_FS = `
     #ifdef BAKE
     // 넘어간 뒷면의 종이결 — 앞면은 원판 사진에 이미 결이 있다
     vec4 pt = texture2D(pmap, vUv * uPap);
-    if(!gl_FrontFacing) n = normalize(n + vec3((pt.rg - 0.502) * 0.7, 0.0));
+    if(!gl_FrontFacing) n = normalize(n + vec3((pt.rg - 0.502) * GRAIN, 0.0));
     #endif
     // 뒷면은 인쇄가 없는 종이 — 앞면 그림의 밝기만 살짝 비친다
     vec3 base = gl_FrontFacing ? tc.rgb : uBack * (0.82 + 0.18 * tc.r);
@@ -144,7 +166,11 @@ const TICKET_FS = `
     // 찢기는 선의 얇은 빛줄기 — 종이가 들리는 주름선에서 빛이 샌다.
     // 따로 빛 판을 깔면 판의 테두리 · 깊이 다툼이 드러나서(네모 빛 · 세로 줄무늬) 종이 그림 안에 그린다.
     // 가운데 한 줄은 뜨겁게 가늘고, 둘레는 옅게 번진다. 위아래 끝은 사그라지고, 통째로만 숨 쉰다
+    #ifdef DESK
+    float dd = vD;
+    #else
     float dd = uC - vUv.x * uW;
+    #endif
     float seam = (exp(-pow(dd / (3.5 * uK), 2.0)) * 1.4 + exp(-pow(dd / (16.0 * uK), 2.0)) * 0.22)
       * uSeam * (0.55 + 0.45 * sin(vUv.y * 3.14159)) * (0.9 + 0.1 * sin(uTime * 23.0));
     gl_FragColor = vec4(base * (0.38 + 0.8 * diff) * vShade + spec + vec3(1.0, 0.86, 0.6) * seam, uOpacity);
@@ -160,7 +186,7 @@ const TICKET_FS = `
 const FLOOR_FS = `
   uniform sampler2D map; uniform sampler2D hmap; uniform vec2 uTex;
   uniform float uFold; uniform float uW; uniform float uH; uniform float uLeak; uniform float uFoil; uniform float uTime;
-  uniform float uK; uniform vec3 uMetal; uniform vec3 uL;
+  uniform float uK; uniform vec3 uMetal; uniform vec3 uL; uniform vec2 uSk; uniform float uGap;
   varying vec2 vUv;
   void main(){
     vec4 tc = texture2D(map, vUv);
@@ -174,7 +200,7 @@ const FLOOR_FS = `
     vec3 L = normalize(uL);
     float diff = max(dot(n, L), 0.0);
     vec3 P = vec3(vUv.x * uW, vUv.y * uH, 0.0);
-    vec3 F = vec3(uFold + 22.0 * uK, uH * 0.5, 55.0 * uK);
+    vec3 F = vec3(uFold + 22.0 * uK - (P.y - uH * 0.5) * uSk.y / uSk.x, uH * 0.5, 55.0 * uK);
     vec3 ld = F - P; float dist = length(ld); ld /= dist;
     float rim = max(dot(n, ld), 0.0) * exp(-dist / (150.0 * uK)) * uLeak;
     vec3 paper = base * mix(1.0, 0.8, inside * (1.0 - uFoil));
@@ -182,7 +208,7 @@ const FLOOR_FS = `
     float spec = pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 20.0);
     vec3 foil = uMetal * (0.45 + 0.9 * spec + 0.7 * sweep);
     vec3 surf = mix(paper, foil, inside * uFoil);
-    float d = uFold - P.x;
+    float d = (uFold - P.x) * uSk.x - (P.y - uH * 0.5) * uSk.y;
     float sh = d > 0.0 ? 1.0 - 0.5 * exp(-d / (55.0 * uK)) : 1.0;
     // 열린 쪽 바닥으로 번지는 새는 빛 — 가운데가 밝고 위아래로 사그라진다. 통째로만 숨 쉰다
     float breathe = (0.9 + 0.1 * sin(uTime * 23.0)) * (0.35 + 0.65 * sin(vUv.y * 3.14159));
@@ -191,7 +217,7 @@ const FLOOR_FS = `
     // 접는 선 바로 위는 말린 종이가 덮어 안 보인다. 종이와 바닥 사이 틈에서 새는 빛이 보이는 자리는 여기다
     // 가운데 줄은 말린 끝에서 17px 바깥, 폭 16px(그보다 안쪽은 종이 밑이라 가려진다). 둘레로 옅은 번짐.
     // 손을 멈춰도 또렷하게 — 세기에 바닥값(+0.45)을 얹는다. 밀 때는 거기서 더 밝아진다
-    float gap = d - 42.0 * uK * 1.4;
+    float gap = d - uGap;
     float li = uLeak > 0.0 ? uLeak + 0.45 : 0.0;
     float seam = (exp(-gap * gap / (256.0 * uK * uK)) * 0.6 + exp(-gap * gap / (1521.0 * uK * uK)) * 0.12)
       * li * breathe;
@@ -208,7 +234,7 @@ const FLOOR2_FS = `
   uniform sampler2D map; uniform sampler2D bmap; uniform sampler2D pmap; uniform sampler2D mcap;
   uniform vec4 uBox; uniform vec2 uPap; uniform vec2 uTilt;
   uniform float uFold; uniform float uW; uniform float uH; uniform float uLeak; uniform float uFoil; uniform float uTime;
-  uniform float uK; uniform vec3 uL;
+  uniform float uK; uniform vec3 uL; uniform vec2 uSk; uniform float uGap;
   varying vec2 vUv;
   void main(){
     vec4 tc = texture2D(map, vUv);
@@ -223,10 +249,10 @@ const FLOOR2_FS = `
     vec3 L = normalize(uL);
     float diff = max(dot(n, L), 0.0);
     vec3 P = vec3(vUv.x * uW, vUv.y * uH, 0.0);
-    vec3 F = vec3(uFold + 22.0 * uK, uH * 0.5, 55.0 * uK);
+    vec3 F = vec3(uFold + 22.0 * uK - (P.y - uH * 0.5) * uSk.y / uSk.x, uH * 0.5, 55.0 * uK);
     vec3 ld = F - P; float dist = length(ld); ld /= dist;
     float rim = max(dot(n, ld), 0.0) * exp(-dist / (150.0 * uK)) * uLeak;
-    float d = uFold - P.x;
+    float d = (uFold - P.x) * uSk.x - (P.y - uH * 0.5) * uSk.y;
     float sh = d > 0.0 ? 1.0 - 0.5 * exp(-d / (55.0 * uK)) : 1.0;
     // 종이 — 박이 차오르기 전에는 눌린 자국이라 그늘도 옅다
     vec3 paper = tc.rgb * mix(1.0, b.a, mix(0.3, 0.75, uFoil)) * mix(1.0, 0.9, b.b * (1.0 - uFoil)) * (0.45 + 0.65 * diff);
@@ -239,7 +265,7 @@ const FLOOR2_FS = `
     vec3 surf = mix(paper, foil, foilA) * sh;
     float breathe = (0.9 + 0.1 * sin(uTime * 23.0)) * (0.35 + 0.65 * sin(vUv.y * 3.14159));
     float spill = d > 0.0 ? exp(-d / (80.0 * uK)) * uLeak * 0.09 * breathe : 0.0;
-    float gap = d - 42.0 * uK * 1.4;
+    float gap = d - uGap;
     float li = uLeak > 0.0 ? uLeak + 0.45 : 0.0;
     float seam = (exp(-gap * gap / (256.0 * uK * uK)) * 0.6 + exp(-gap * gap / (1521.0 * uK * uK)) * 0.12)
       * li * breathe;
@@ -334,7 +360,7 @@ class OpenScene implements Runner {
   private floorU = {
     map: { value: null as Texture | null }, hmap: { value: null as Texture | null }, uTex: { value: new Vector2(.002, .004) },
     uFold: { value: 0 }, uW: { value: 560 }, uH: { value: 298 }, uLeak: { value: 0 }, uFoil: { value: 0 }, uTime: { value: 0 },
-    uK: { value: 1 }, uMetal: { value: new Color('#D9B45C') }, uL: { value: new Vector3(-.45, .5, .75).normalize() },
+    uK: { value: 1 }, uSk: { value: new Vector2(1, 0) }, uGap: { value: 58.8 }, uMetal: { value: new Color('#D9B45C') }, uL: { value: new Vector3(-.45, .5, .75).normalize() },
   };
   /** 구운 재료를 쓴다(lib/fxSwitch.ts) — 재질을 만들 때 정해지고 도중에 안 바뀐다 */
   private bake = bakeOn();
@@ -343,6 +369,15 @@ class OpenScene implements Runner {
     bmap: { value: null as Texture | null }, mcap: { value: null as Texture | null },
     uBox: { value: new Vector4(0, 0, 1, 1) }, uTilt: { value: new Vector2() },
   };
+  /** 2단계(카운터 바닥 · 종이 말림 · 테마 입자) — 재질을 만들 때 정해지고 도중에 안 바뀐다 */
+  private desk = deskOn();
+  private plane: DeskPlane | null = null;
+  private dust: Dust | null = null;
+  private kind: 'spark' | 'paper' | 'pearl' = 'spark';
+  private curlU = { uLen: { value: 74 }, uDroop: { value: .3 }, uAx: { value: new Vector2(1, 0) } };
+  private curl: Curl = { bulge: 0, far: 0, top: 0 };
+  /** 손가락 높이(-1 아래 ~ 1 위) — 잡은 쪽이 앞서 넘어간다. skew 는 따라가는 지금 각도 */
+  private lean = 0; private skew = 0; private flex = 0; private deskOp = 0;
   private tex: Texture[] = [];
   private floorTex: Texture[] = [];
   private warming: Promise<unknown> | null = null;
@@ -389,8 +424,8 @@ class OpenScene implements Runner {
     const bu = this.bakeU, extra: Record<string, { value: unknown }> = this.bake ? { pmap: bu.pmap, uPap: bu.uPap } : {};
 
     this.ticket = new Mesh(new PlaneGeometry(1, 1), new ShaderMaterial({
-      uniforms: { ...this.tickU, ...extra }, vertexShader: TICKET_VS, fragmentShader: TICKET_FS, side: DoubleSide, transparent: true,
-      defines: this.bake ? { BAKE: 1 } : {},
+      uniforms: { ...this.tickU, ...extra, ...(this.desk ? this.curlU : {}) }, vertexShader: TICKET_VS, fragmentShader: TICKET_FS, side: DoubleSide, transparent: true,
+      defines: { ...(this.bake ? { BAKE: 1 } : {}), ...(this.desk ? { DESK: 1 } : {}), GRAIN: this.desk ? '0.28' : '0.7' },
     }));
     this.ticket.renderOrder = 2;
     /*
@@ -410,6 +445,11 @@ class OpenScene implements Runner {
 
     this.sparks = new Sparks(this.scene, 700);
     this.conf = new Confetti(this.scene, 560);
+    if (this.desk) {
+      this.plane = new DeskPlane(this.scene, this.ph);
+      this.dust = new Dust(this.scene, 420);
+      this.conf.front = -40;
+    }
   }
 
   /** 셰이더를 미리 굽는다 — 상품 목록 · 티켓 고르기 동안 불러 둔다 */
@@ -454,9 +494,18 @@ class OpenScene implements Runner {
     this.group.rotation.set(0, 0, 0); this.group.scale.setScalar(1);
     this.rays.u.uAmp.value = 0; this.bok.u.uAmp.value = 0;
     this.rays.u.uCol.value.set(PLAIN_RAY); this.bok.u.uCol.value.set(PLAIN_BOKEH);
-    this.rayK = o.dark ? 1 : .45; this.bokK = o.dark ? 1 : 0;
+    // 밝은 바닥에 빛줄기를 더하면 화면이 하얗게 날아간다
+    this.rayK = o.dark ? 1 : this.desk ? .1 : .45; this.bokK = o.dark ? 1 : 0;
     this.scene.environment = o.dark ? this.gl.env : this.gl.envLight;
     this.sparks.clear(); this.conf.parkAll();
+    this.lean = this.skew = this.flex = this.deskOp = 0;
+    this.kind = dustOf(a);
+    if (this.dust) {
+      this.dust.clear();
+      if (this.kind === 'pearl') this.dust.set(true, '#F6DDD4', '#D9A39B');
+      else this.dust.set(false, a.photo ? '#EADBB9' : a.pap, a.photo?.back ?? '#B79A6C');
+    }
+    this.plane?.set(deskOf(a), o.dark, (x) => this.gl.r.initTexture(x));
 
     this.gl.r.initTexture(tt);
     await this.warm();
@@ -524,6 +573,9 @@ class OpenScene implements Runner {
     this.target = c01(p);
   }
 
+  /** 손가락 높이 — 표 가운데에서 위(1) 아래(-1). 잡은 쪽이 먼저 젖혀진다 */
+  setLean(v: number) { this.lean = Math.max(-1, Math.min(1, v)); }
+
   /** 버튼 · 방치 — slow 면 쪼듯이 천천히, 아니면 단숨에 */
   autoOpen(slow: boolean) {
     if (!this.live || !this.ready || this.done) return;
@@ -565,7 +617,7 @@ class OpenScene implements Runner {
     this.tickU.map.value = this.ph; this.floorU.map.value = this.ph; this.floorU.hmap.value = this.ph; this.bakeU.bmap.value = this.ph;
     this.tex.forEach((t) => t.dispose()); this.tex = [];
     this.floorTex.forEach((t) => t.dispose()); this.floorTex = [];
-    this.sparks.clear(); this.conf.parkAll();
+    this.sparks.clear(); this.conf.parkAll(); this.dust?.clear(); this.plane?.off();
   }
 
   resize() {
@@ -598,16 +650,21 @@ class OpenScene implements Runner {
     }
     this.group.position.copy(this.at);
     this.rays.mesh.position.set(this.at.x, this.at.y, -480);
+    if (this.plane) {
+      this.plane.mesh.position.set(this.at.x, this.at.y, 0);
+      if (this.TW) this.plane.size(this.TW * .985, this.TH * .97, c.width, c.height);
+    }
   }
   private size(TW: number) {
     this.TW = TW; this.TH = TW / this.ratio; this.s = TW / 560;
     const s = this.s, TH = this.TH;
     const swap = (m: Mesh, g: BufferGeometry) => { m.geometry.dispose(); m.geometry = g; };
-    swap(this.ticket, new PlaneGeometry(TW, TH, 180, 2));
+    swap(this.ticket, new PlaneGeometry(TW, TH, 180, this.desk ? 10 : 2));
     // 바닥은 표보다 살짝 작게 — 사진 원판의 들쭉날쭉한 가장자리 밖으로 비어져 나오지 않게
     swap(this.floor, new PlaneGeometry(TW * .985, TH * .985));
     this.tickU.uW.value = TW; this.tickU.uR.value = 42 * s; this.tickU.uK.value = s;
     this.floorU.uW.value = TW * .985; this.floorU.uH.value = TH * .985; this.floorU.uK.value = s;
+    this.floorU.uGap.value = 42 * 1.4 * s;
   }
 
   update(dt: number, t: number) {
@@ -641,6 +698,7 @@ class OpenScene implements Runner {
     const p = this.c, cx = p * TW;
     // 바닥은 표보다 0.75% 안쪽에서 시작한다 — 접히는 자리를 바닥 좌표로 옮긴다
     this.tickU.uC.value = cx; this.floorU.uFold.value = cx - TW * .0075;
+    if (this.desk) this.bendPaper(dt, t);
 
     // 글자 구간에 들어서면 숨을 죽인다
     this.tension += ((this.done ? 0 : sstep(.42, .86, p)) - this.tension) * Math.min(1, dt * 5);
@@ -661,6 +719,7 @@ class OpenScene implements Runner {
       const s0 = this.from3 ? this.s0 : .88;
       this.group.scale.setScalar((s0 + (1 - s0) * ki) * (1 + (this.reduce ? 0 : .016) * k * beat));
       if (this.from3 && ki < 1) this.group.position.lerpVectors(this.from3, this.at, ki);
+      if (this.plane) this.plane.u.uLift.value = 150 * s * (1 - ki) * (1 - ki) + 5 * s;
     } else {
       this.ft += dt;
       const k1 = c01(this.ft / .7);
@@ -674,6 +733,7 @@ class OpenScene implements Runner {
       this.floorU.uFoil.value = eOutCubic(c01((this.ft - .1) / .55));
       this.group.rotation.x = -.24 * (1 - eOutCubic(k2)) + (k2 >= 1 ? Math.sin(this.ft * .9) * .035 : 0);
       this.group.scale.setScalar(1);
+      if (this.plane) this.plane.u.uLift.value = 5 * s + Math.max(0, 95 * s * eOutBack(k2));
       this.floor.position.y = k2 >= 1 ? Math.sin(this.ft * 1.3) * 5 : 0;
       this.rays.u.uAmp.value = T.rayAmp * eOutCubic(k2) * this.rayK;
       this.bok.u.uAmp.value = .6 * eOutCubic(k2) * this.bokK;
@@ -691,7 +751,8 @@ class OpenScene implements Runner {
     this.look.set(this.letterW.x * .8 * k, this.letterW.y * .8 * k, 0);
 
     const live = cx > 2 && cx < TW - 2 && !this.done;
-    this.floorU.uLeak.value = live ? .7 + Math.min(1, this.speed / (500 * s)) + 1.1 * k : 0;
+    // 새 화면의 밝은 판은 새는 빛을 줄인다 — 흰 쪽지 위에서 글자를 하얗게 지운다
+    this.floorU.uLeak.value = live ? (.7 + Math.min(1, this.speed / (500 * s)) + 1.1 * k) * (this.desk && !o.dark ? .5 : 1) : 0;
     // 빨리 밀수록, 글자 구간일수록 빛줄기가 밝아진다
     this.tickU.uSeam.value = live ? .5 + Math.min(1.1, this.speed / (600 * s)) + .5 * k : 0;
     this.tickU.uTime.value = t;
@@ -702,17 +763,38 @@ class OpenScene implements Runner {
       this.bok.u.uAmp.value = (.35 + p * .3) * (1 - .7 * k) * this.bokK * glow;
     }
 
+    if (this.plane) {
+      const P = this.plane.u;
+      // 새 화면에서는 열기 전에 빛줄기를 쓰지 않는다 — 탁자 위에 놓인 표에는 등불 하나면 된다. 다 열리는 순간에만 터진다
+      if (!this.done) this.rays.u.uAmp.value = 0;
+      // 바닥은 표가 내려앉는 동안 나타나고, 결과 화면으로 넘어가기 직전에 걷힌다(다음 화면에는 바닥이 없다)
+      const want = !this.plane.ready ? 0 : this.done ? 1 - sstep(HOLD - .55, HOLD - .05, this.ft) : 1;
+      this.deskOp = this.done ? Math.min(this.deskOp, want) : Math.min(want, this.deskOp + dt / .45);
+      P.uOp.value = this.deskOp; P.uHush.value = o.dark ? k : 0;
+      P.uLeak.value = this.floorU.uLeak.value; P.uFold.value = cx - TW / 2;
+      this.plane.mesh.rotation.x = -.24;
+      // 세기가 0이면 그리지 않는다 — 안 보여도 화면 전체를 한 번 칠하는 값이 든다
+      this.rays.mesh.visible = this.rays.u.uAmp.value > .002; this.bok.pts.visible = this.bok.u.uAmp.value > .002;
+    }
+
     // 찢기는 선에서 불꽃 — 빨리 밀수록 많이 튀고, 천천히 쪼면 잦아든다. 표 끝이 혼자 들썩일 때(peek)는 튀지 않는다
     if (live && !this.peek) {
       this.acc += dt * (22 + Math.min(700, this.speed * 1.1 / s)) * (this.gl.lite ? .6 : 1) * (this.reduce ? .4 : 1);
       while (this.acc >= 1) {
         this.acc -= 1;
-        this.v.set(cx - TW / 2, rnd(-TH / 2, TH / 2), 4); this.group.localToWorld(this.v);
+        const y = rnd(-TH / 2, TH / 2);
+        this.v.set(cx - TW / 2 - y * Math.tan(this.skew), y, 4); this.group.localToWorld(this.v);
         const f = (.6 + Math.min(1.2, this.speed / (500 * s))) * s;
-        this.sparks.emit(this.v.x, this.v.y, this.v.z, rnd(-520, 60) * f, rnd(-120, 600) * f, rnd(120, 520) * f, rnd(.3, .85));
+        if (this.kind === 'spark') this.sparks.emit(this.v.x, this.v.y, this.v.z, rnd(-520, 60) * f, rnd(-120, 600) * f, rnd(120, 520) * f, rnd(.3, .85));
+        // 가루 · 펄은 불티의 절반만 — 하나하나가 눈에 보이는 알이다
+        else if (Math.random() < .5) {
+          const w = this.kind === 'pearl' ? .7 : 1;
+          this.dust?.emit(this.v.x, this.v.y, this.v.z, rnd(-460, 40) * f * w, rnd(-160, 420) * f * w, rnd(60, 380) * f * w, rnd(.7, 1.6), s);
+        }
       }
     }
     this.sparks.update(dt, s);
+    if (this.dust) { this.dust.u.uScale.value = this.gl.uScale; this.dust.update(dt, t, s); }
     this.conf.update(dt, t);
     if (!this.done && this.target >= .999 && this.c >= .995) this.fin();
 
@@ -737,6 +819,30 @@ class OpenScene implements Runner {
     this.beat = 0;
   }
 
+  /** 종이 말림 — 넘어갈수록 더 눕고, 빨리 밀면 뒤로 휘청인다. 손가락 높이만큼 접히는 선이 비스듬해진다 */
+  private bendPaper(dt: number, t: number) {
+    const s = this.s, TW = this.TW, p = this.c;
+    // 시작과 끝에서는 반듯하다 — 끝까지 비스듬하면 한쪽 귀퉁이가 덜 열린 채 남는다
+    const env = sstep(0, .1, p) * (1 - sstep(.84, .96, p));
+    const lean = this.auto ? .45 * Math.sin(t * 1.3 + .6) : this.lean;
+    this.skew += (-.2 * lean - this.skew) * Math.min(1, dt * 7);
+    this.flex += (Math.min(1, this.speed / (900 * s)) - this.flex) * Math.min(1, dt * 6);
+    const a = this.skew * env, cs = Math.cos(a), sn = Math.sin(a);
+    const phi = 1.8 + .95 * sstep(0, .75, p) - .35 * this.flex + (this.reduce ? 0 : .03 * Math.sin(t * 2.1));
+    const len = 42 * s * phi * (1 + .25 * p), droop = .3 + .25 * p;
+    this.tickU.uPhi.value = phi; this.curlU.uLen.value = len; this.curlU.uDroop.value = droop;
+    this.curlU.uAx.value.set(cs, sn);
+    // 선은 표 가운데 높이에서 늘 cx 를 지난다 — 손잡이 · 화살표 자리가 그대로다
+    this.tickU.uC.value = (p * TW - TW / 2) * cs + TW / 2;
+    this.floorU.uSk.value.set(cs, sn);
+    const c = curlShape(Math.max(.01, p * TW), TW, phi, len, droop, this.curl);
+    this.floorU.uGap.value = c.bulge + 15 * s;
+    if (this.plane) {
+      const cx = p * TW - TW / 2, fly = this.done ? 1 - c01(this.ft / .35) : 1;
+      this.plane.u.uFlap.value.set(cx - c.bulge, cx - c.far, c.top * .6, .42 * sstep(0, .08, p) * fly);
+    }
+  }
+
   /** 다 열렸다 — 표가 날아가고, 글자에 박이 차오르고, 불꽃과 색종이가 터진다 */
   private fin() {
     this.done = true; this.ft = 0; this.auto = null;
@@ -746,6 +852,12 @@ class OpenScene implements Runner {
     const n = Math.round(260 * (this.gl.lite ? .6 : 1) * (this.reduce ? .4 : 1));
     for (let i = 0; i < n; i++) {
       const th = rnd(0, Math.PI * 2), sp = rnd(400, 1400) * s;
+      if (this.kind !== 'spark') {
+        // 글자를 덮지 않게 둘레에서 바깥으로
+        if (i % 2) this.dust?.emit(o.x + Math.cos(th) * 120 * s, o.y + Math.sin(th) * 110 * s, o.z + 10,
+          Math.cos(th) * sp * .8, Math.sin(th) * sp * .8 + 160 * s, rnd(0, 260), rnd(.8, 1.9), s);
+        continue;
+      }
       this.sparks.emit(o.x + rnd(-120, 120) * s, o.y + rnd(-110, 110) * s, o.z + 20,
         Math.cos(th) * sp * .9, Math.sin(th) * sp * .9 + 250 * s, rnd(100, 600), rnd(.4, 1.1));
     }

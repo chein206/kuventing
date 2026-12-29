@@ -1,4 +1,4 @@
-import type { Art, Frame, Photo } from './boardArt';
+import type { Art, Desk, Frame, Photo } from './boardArt';
 
 /**
  * 3D 보강 1단계(구운 재료) 스위치 — 문제가 생기면 false 로 바꿔 배포하면 예전 그림으로 돌아간다.
@@ -20,3 +20,26 @@ export function bakeOn() {
 export const slipOf = (a: Art): Photo['slip'] => (bakeOn() ? a.slip ?? a.photo?.slip : a.photo?.slip);
 /** 이 판의 액자. 없으면 예전 액자 */
 export const frameOf = (a: Art): Frame | undefined => (bakeOn() ? a.frame : undefined);
+
+/**
+ * 3D 보강 2단계(카운터 바닥 · 종이 말림 · 테마 입자) 스위치 — false 로 바꿔 배포하면 예전 개봉 화면.
+ * 주소에 ?desk=0 · ?desk=1 로 그 화면만 바꿔 본다. ?dust=0 이면 새 화면에서도 예전 불꽃을 쓴다
+ */
+const FX_DESK = true;
+const FX_DUST = true;
+const asked = (k: string, base: boolean) => {
+  if (typeof window === 'undefined') return base;
+  const q = new URLSearchParams(location.search).get(k);
+  return q === null ? base : q !== '0';
+};
+let desk: boolean | null = null, dust: boolean | null = null;
+export const deskOn = () => (desk ??= asked('desk', FX_DESK));
+/** 이 판의 카운터 바닥. 예전 화면이면 없다 */
+export const deskOf = (a: Art): Desk | null => (deskOn() ? a.desk ?? null : null);
+/** 찢기는 선에서 나오는 것 — 금속 판은 불티, 종이 판은 종이 가루, 화장품 판은 펄 */
+export const dustOf = (a: Art): Desk['dust'] => (deskOn() && (dust ??= asked('dust', FX_DUST)) ? a.desk?.dust ?? 'spark' : 'spark');
+/** 여는 손 — 새 화면은 표를 직접 잡아 넘기고, 예전 화면은 황동 손잡이 */
+export const gripOf = (): 'knob' | 'paper' => {
+  const q = typeof window === 'undefined' ? null : new URLSearchParams(location.search).get('grip');
+  return q === 'knob' || q === 'paper' ? q : deskOn() ? 'paper' : 'knob';
+};

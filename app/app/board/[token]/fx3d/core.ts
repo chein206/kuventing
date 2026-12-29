@@ -157,6 +157,8 @@ export class Confetti {
   /** 날리는 색종이가 없다 — 자리를 다시 올리지 않는다 */
   private quiet = false;
   rainTarget = 0; W = 800; H = 1280; D = 2400;
+  /** 색종이가 나올 수 있는 가장 앞(z). 상품 · 쪽지보다 뒤로 두면 가리지 않고 둘레로만 날린다 */
+  front = 380;
   constructor(scene: Scene, N: number) {
     const geo = new PlaneGeometry(1, 1);
     this.foil = new InstancedMesh(geo, new MeshStandardMaterial({ metalness: .95, roughness: .24, side: DoubleSide, envMapIntensity: 1.6 }), N);
@@ -199,7 +201,7 @@ export class Confetti {
   rain(P: Piece) {
     P.mode = 1; this.look(P);
     const W = this.W, H = this.H;
-    P.p.set(rnd(-W * .7, W * .7), rnd(H * .6, H * .85), rnd(-900, 380));
+    P.p.set(rnd(-W * .7, W * .7), rnd(H * .6, H * .85), rnd(-900, this.front));
     P.v.set(rnd(-30, 30), rnd(-150, -50), rnd(-20, 20));
   }
   startRain(n: number) {
@@ -244,6 +246,7 @@ export class Confetti {
       P.v.multiplyScalar(Math.exp(-1.6 * dt));
       P.v.x += Math.sin(t * P.f + P.ph) * 170 * dt;
       P.p.addScaledVector(P.v, dt);
+      if (this.front < 0 && P.p.z > this.front) P.p.z = this.front;
       this.tq.setFromAxisAngle(P.ax, P.w * dt); P.q.multiply(this.tq);
       if (P.p.y < floor || P.p.z > this.D - 240) {
         if (P.mode === 1 || (P.mode === 2 && raining < this.rainTarget)) {

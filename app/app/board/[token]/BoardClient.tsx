@@ -344,6 +344,7 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
       // 결과가 올 때 그리면 개봉 화면 첫머리가 멈칫한다 — 쪽지 바탕 · 등급별 양각을 고르는 동안 미리
       if (cfg && board) {
         const art = themeOf(cfg.theme).art;
+        m.primeDesk(art);
         m.primeSlips(art.photo?.ratio ?? 2, board.prizes.map((p) => p.grade),
           { store: storeOf(cfg), title: cfg.title, no: 0, paper: slipOf(art), frame: frameOf(art) });
       }

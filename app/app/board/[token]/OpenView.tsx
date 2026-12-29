@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPE } from 'react';
 import type { DrawResult } from '@/lib/supabase';
 import type { Art } from '@/lib/boardArt';
-import { slipOf } from '@/lib/fxSwitch';
+import { deskOn, gripOf, slipOf } from '@/lib/fxSwitch';
 import * as sfx from '@/lib/sfx';
 import Ticket from './Ticket';
 import { gradeColor, isFlat, tierOf } from './grade';
@@ -52,10 +52,11 @@ export default function OpenView(props: Props) {
 /**
  * 여는 손잡이 — 'paper' 면 손잡이 없이 표를 잡아 넘긴다(표 자리 어디든 · 표 끝이 가끔 들썩인다).
  * 'knob' 은 황동 손잡이. 3D 표 위에 얹은 평면 사진이라 기울기 · 빛이 안 맞아 어색했다(사장님).
- * 매장 보드는 아직 손잡이 — 끝물 데모(/fx/endgame)에서 먼저 종이로 보고, 확인되면 기본값을 바꾼다
+ * 카운터 바닥 위에서 종이가 말리는 새 화면(lib/fxSwitch.ts deskOn)은 종이, 예전 화면은 손잡이.
+ * 종이가 손잡이 밑에서 휘는데 손잡이만 떠 있으면 스티커처럼 보인다. 주소 ?grip=knob · ?grip=paper 로 바꿔 본다
  */
 export type Grip = 'knob' | 'paper';
-let GRIP: Grip = 'knob';
+let GRIP: Grip | null = null;
 export const setGrip = (g: Grip) => { GRIP = g; };
 
 /* ============================================================ 3D 판 */
@@ -87,7 +88,7 @@ function Open3D({
   const [ready, setReady] = useState(false);
   const [auto, setAuto] = useState(false);
   const [done, setDone] = useState(false);
-  const [grip] = useState<Grip>(() => GRIP);
+  const [grip] = useState<Grip>(() => GRIP ?? gripOf());
   // 한 번이라도 잡았으면 더는 들썩이지 않는다(놓은 자리에서 기다린다)
   const touched = useRef(false);
   // 안내(hint)는 처음 잡는 순간 걷는다
@@ -221,12 +222,18 @@ function Open3D({
   }, [grip, canPush]);
 
   // 미는 손 — 손잡이 판은 손잡이에, 종이 판은 표 자리에 붙인다
+  // 잡은 높이 — 위를 잡으면 위쪽이, 아래를 잡으면 아래쪽이 먼저 젖혀진다
+  const lean = (e: RPE<HTMLDivElement>) => {
+    const b = slotRef.current?.getBoundingClientRect();
+    if (b) sceneRef.current?.setLean((b.top + b.height / 2 - e.clientY) / (b.height * .5));
+  };
   const onDown = (e: RPE<HTMLDivElement>) => {
     const sc = sceneRef.current;
     if (!sc || !sc.ready || !canPush) return;
     touched.current = true;
     setHeld(true);
     sc.setPeek(false);
+    lean(e);
     drag.current = { x0: e.clientX, f0: uncurve(sc.progress), w: slotRef.current?.clientWidth || 400 };
     e.currentTarget.setPointerCapture(e.pointerId);
     lastAct.current = Date.now();
@@ -236,6 +243,7 @@ function Open3D({
     const d = drag.current, sc = sceneRef.current;
     if (!d || !sc) return;
     sc.setTarget(curve(d.f0 + (e.clientX - d.x0) / d.w));
+    lean(e);
     lastAct.current = Date.now();
   };
   const onUp = () => { if (drag.current) { drag.current = null; sfx.grindStop(); } };
@@ -276,7 +284,7 @@ function Open3D({
       </div>
 
       {/* 글자 구간에 들어서면 주변이 어두워진다 — 숨죽이는 순간. 글자 자리만 비켜 간다 */}
-      <div className="vig3" ref={vigRef} />
+      <div className={deskOn() ? 'vig3 desk' : 'vig3'} ref={vigRef} />
       <div className="arrows3" ref={arrowsRef} aria-hidden="true"><span>›</span><span>›</span><span>›</span></div>
       {grip === 'knob' && (
         <div

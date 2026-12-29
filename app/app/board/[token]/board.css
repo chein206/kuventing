@@ -1042,13 +1042,17 @@
 [data-theme^="light"] .bd .vig3{
   background:radial-gradient(ellipse 58% 40% at var(--vx,56%) var(--vy,48%),
     transparent 0%,rgba(48,34,16,.24) 55%,rgba(48,34,16,.58) 100%)}
+/* 바닥이 깔린 밝은 판 — 바닥까지 어두워지면 칙칙하다. 가장자리만 살짝 */
+[data-theme^="light"] .bd .vig3.desk{
+  background:radial-gradient(ellipse 66% 46% at var(--vx,56%) var(--vy,48%),
+    transparent 0%,rgba(74,52,34,.1) 60%,rgba(74,52,34,.3) 100%)}
 
 /* 다 열리면 — 버튼 자리에 등급 */
 .bd .cap3{position:absolute;left:-70px;right:-70px;top:50%;transform:translateY(-50%);z-index:3;
   text-align:center;pointer-events:none;animation:sIn .5s ease 1s both}
 .bd .cap3 b{display:block;font-size:clamp(34px,4.2dvh,46px);font-weight:900;letter-spacing:-.02em;
   text-shadow:0 2px 14px rgba(0,0,0,.9)}
-.bd .cap3 span{display:block;margin-top:10px;font-size:19px;font-weight:700;color:var(--ink-dim)}
+.bd .cap3 span{display:block;margin-top:10px;font-size:19px;font-weight:700;color:var(--ink);opacity:.86}
 [data-theme^="light"] .bd .cap3 b{text-shadow:0 1px 0 rgba(255,255,255,.7),0 6px 16px rgba(255,255,255,.6)}
 
 @media (prefers-reduced-motion:reduce){
