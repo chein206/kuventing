@@ -92,7 +92,7 @@ export type OpenOpts = {
   /** 표가 화면에 처음 그려진 뒤 — 돌아 나온 카드를 걷는다(판에서 들 때는 칸을 비운다) */
   shown?: () => void;
   /** 고른 칸의 자리(화면 px · 가운데와 폭)와 칸의 원래 폭 — 있으면 표가 그 칸에서 그대로 들려 올라온다(4단계) */
-  tile?: { x: number; y: number; w: number; css: number } | null;
+  tile?: { x: number; y: number; w: number; css: number; rx?: number; rz?: number; h?: number } | null;
   /** 들려 올라온 표가 개봉 자리에 앉고 판이 다 가려졌다 — 뒤의 판을 걷는다 */
   landed?: () => void;
 };
@@ -920,14 +920,16 @@ class OpenScene implements Runner {
     const k = this.tileS + (1 - this.tileS) * P.go, z = 330 * s * P.up;
     G.position.lerpVectors(this.tile3, this.at, P.go); G.position.z = z;
     G.scale.setScalar(k);
-    G.rotation.set(-.24 * P.go, -P.spin, P.roll);
+    // 3D 판에서 이미 기울어 떠 있던 표는 그 자세에서 시작한다
+    const b = 1 - P.go, t0 = o.tile;
+    G.rotation.set(-.24 * P.go + (t0?.rx ?? 0) * b, -P.spin, P.roll + (t0?.rz ?? 0) * b);
     this.tickU.uC.value = peelLine(P.peel * TW, TW, TH, this.curlU.uAx.value);
     this.tickU.uPhi.value = 1.3; this.curlU.uLen.value = 150 * s; this.curlU.uDroop.value = 0;
     this.bow.value = .2 * P.bow; this.even.value = (o.dark ? .35 : .88) * (1 - P.go ** 5);
     // 뒷면이 보이는 사이에 칸 그림을 큰 표 그림으로 바꾼다(돌지 않으면 가는 길 가운데에서)
     if (this.bigTex && (this.reduce ? P.go > .5 : P.spin > Math.PI)) this.tickU.map.value = this.bigTex;
     // 판 위의 그늘 — 뜬 만큼 아래로 비켜나고 번진다. 판이 가려지면 카운터 바닥의 그늘이 잇는다
-    const m = this.drop, D = (m.material as ShaderMaterial).uniforms, h = z + P.peel * 60 * s;
+    const m = this.drop, D = (m.material as ShaderMaterial).uniforms, h = z + P.peel * 60 * s + (t0?.h ?? 0) * b;
     m.visible = P.veil < 1;
     m.position.set(G.position.x + h * .1, G.position.y - h * .2 - 2, 0);
     D.uHalf.value.set(TW / 2 * k * Math.max(.12, Math.abs(Math.cos(P.spin))) * .97, TH / 2 * k * .97);

@@ -274,6 +274,8 @@ export interface Runner {
   resize(): void;
   /** 느린 기기로 판정됐다 — 색종이 · 불꽃 수를 줄인다 */
   lighten?(): void;
+  /** 움직임이 끝났다 — true 면 화면 갱신을 멈춘다. 다시 움직일 때 Gl.wake 를 부른다 */
+  still?(): boolean;
   /** WebGL 이 죽었다 — 글자 화면으로 내려간다 */
   lost(): void;
 }
@@ -293,6 +295,8 @@ export class Gl {
   private cur: Runner | null = null;
   private raf = 0; private last = 0; private frames = 0; private slow = 0;
   private sized = 0; private idle = 0;
+  /** 이 화면만 쓰는 해상도(고르기 판) — 0 이면 pr */
+  private want = 0;
   /** 속도 재기(?perf=1)가 끼워 둔다 — 그린 직후 부른다 */
   probe: (() => void) | null = null;
 
@@ -325,8 +329,9 @@ export class Gl {
   get current() { return this.cur; }
 
   /** 캔버스를 화면에 붙인다. 바탕은 테마의 판 색 그대로 — 캔버스가 화면 전체를 덮는다 */
-  attach(host: HTMLElement, alpha = 1) {
+  attach(host: HTMLElement, alpha = 1, pr = 0) {
     clearTimeout(this.idle);
+    this.want = pr;
     const fresh = this.canvas.parentElement !== host;
     if (fresh) host.prepend(this.canvas);
     if (this.host !== host) {
@@ -358,11 +363,12 @@ export class Gl {
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (!w || !h) return;
     // 크기가 그대로면 다시 잡지 않는다 — 캔버스 크기를 다시 넣으면 그림이 지워진다
-    const same = w === this.W && h === this.H && this.sized === this.pr;
+    const pr = this.want || this.pr;
+    const same = w === this.W && h === this.H && this.sized === pr;
     this.W = w; this.H = h;
-    if (!same) { this.r.setPixelRatio(this.pr); this.r.setSize(w, h, false); this.sized = this.pr; }
+    if (!same) { this.r.setPixelRatio(pr); this.r.setSize(w, h, false); this.sized = pr; }
     this.D = (h / 2) / Math.tan((FOV * Math.PI) / 360);
-    this.uScale = (h * this.pr) / (2 * Math.tan((FOV * Math.PI) / 360));
+    this.uScale = (h * pr) / (2 * Math.tan((FOV * Math.PI) / 360));
     this.cur?.resize();
   }
   fitCam(cam: PerspectiveCamera) {
@@ -376,6 +382,12 @@ export class Gl {
     this.cur = x; this.frames = 0; this.slow = 0;
     this.last = performance.now();
     x.resize();
+    this.raf = requestAnimationFrame(this.tick);
+  }
+  /** 멈춰 둔 장면(still)을 다시 돌린다 */
+  wake(x: Runner) {
+    if (this.cur !== x || this.raf) return;
+    this.last = performance.now();
     this.raf = requestAnimationFrame(this.tick);
   }
   /** 멈춘다. x 를 주면 그 장면이 돌고 있을 때만 */
@@ -460,6 +472,7 @@ export class Gl {
     x.update(dt, now / 1000);
     this.r.render(x.scene, x.cam);
     this.probe?.();
+    if (x.still?.()) { cancelAnimationFrame(this.raf); this.raf = 0; }
   };
 
   /** 처음 1.5초 프레임 시간을 재서 느리면 가벼워진다 */

@@ -45,6 +45,13 @@ const FX_FLIP = true;
  */
 const FX_LIFT = true;
 let lift: boolean | null = null;
+/**
+ * 3D 보강 4단계 「나」(고르기 판 50칸 전부 3D) 스위치 — false 로 바꿔 배포하면 「가」(글자 층 판) 로 돌아간다.
+ * 주소에 ?board=0 · ?board=1. 고른 표를 넘기는 방식이 「가」 위에 서 있어 「가」를 끄면 같이 꺼진다
+ */
+const FX_BOARD = true;
+let board: boolean | null = null;
+export const boardOn = () => (board ??= asked('board', FX_BOARD)) && liftOn();
 export const liftOn = () => (lift ??= asked('lift', FX_LIFT)) && deskOn();
 export const flipOn = () => (flip ??= asked('flip', FX_FLIP));
 export const deskOn = () => (desk ??= asked('desk', FX_DESK));

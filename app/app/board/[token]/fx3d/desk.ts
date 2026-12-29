@@ -20,7 +20,8 @@ const AVG: Record<string, [number, number, number]> = {
   '/photo/surface-marble.jpg': [.8461, .8384, .8035],
 };
 const cache = new Map<string, Promise<Texture | null>>();
-function deskTex(src: string) {
+export const deskAvg = (src?: string) => (src && AVG[src]) || [.2, .2, .2];
+export function deskTex(src: string) {
   let p = cache.get(src);
   if (!p) {
     p = loadImg(src).then((im) => {

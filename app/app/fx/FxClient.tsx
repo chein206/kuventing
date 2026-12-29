@@ -11,6 +11,7 @@ import OpenView from '../board/[token]/OpenView';
 import { gradeColor, type Tier } from '../board/[token]/grade';
 import Ticket from '../board/[token]/Ticket';
 import { primeLift, useLift, type Lift } from '../board/[token]/useLift';
+import { useBoard3d } from '../board/[token]/useBoard3d';
 import { gridCls, gridVars, useFitCols } from '../board/[token]/gridLook';
 
 /**
@@ -61,6 +62,11 @@ export default function FxClient(init: { theme: string | null; tier: string | nu
     const t = setTimeout(() => setPending(SAMPLE[st.tier]), 350);
     return () => { clearTimeout(t); setPending(null); };
   }, [phase, st.tier, run]);
+
+  // 고르기 판을 3D 로 — 카운터 화면과 같은 훅
+  const gridUp = init.view === 'grid' || phase === 'pick';
+  useBoard3d({ prep: init.view === 'grid' || init.view === 'pick', on: gridUp && !lift, art: themeOf(st.theme).art, dark: themeOf(st.theme).dark,
+    slots: SLOTS, grades: GRADES5, sel: init.view === 'grid' ? 18 : sel });
 
   // 소리 — 카운터 화면과 같은 소리를 낸다. 브라우저는 화면을 만지기 전에는 소리를 막으므로 첫 터치에 깨운다
   const [snd, setSnd] = useState<sfx.SoundMode>('soft');
@@ -166,6 +172,8 @@ const USED: Record<number, string> = {
   21: 'E', 22: 'E', 23: 'C', 24: 'B', 25: 'C', 27: 'E', 28: 'E', 29: 'E', 30: 'A', 31: 'C', 33: 'E', 34: 'E',
   37: 'E', 38: 'D', 39: 'B', 40: 'D', 41: 'D', 42: 'C', 43: 'D', 45: 'E', 48: 'E', 49: 'E',
 };
+const SLOTS = Array.from({ length: 50 }, (_, i) => ({ pos: i + 1, grade: USED[i + 1] ?? null }));
+const GRADES5 = ['A', 'B', 'C', 'D', 'E'];
 function Grid({ art, dark, sel, lift, onPick, onOpen }: {
   art: Parameters<typeof Ticket>[0]['art']; dark: boolean; sel: number; lift?: Lift | null;
   onPick?: (n: number) => void; onOpen?: () => void;

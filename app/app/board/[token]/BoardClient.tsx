@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sb, getBoard, draw, type Board, type DrawResult, type Prize } from '@/lib/supabase';
 import Ticket from './Ticket';
+import { useBoard3d } from './useBoard3d';
 import { primeLift, useLift } from './useLift';
 import { gridCls, gridVars, useFitCards, useFitCols } from './gridLook';
 import ResultView from './ResultView';
@@ -63,6 +64,9 @@ const UPD = { poll: 5 * 60_000, idle: 60_000, grace: 10 * 60_000, retry: 30 * 60
  */
 type Quick = { pick: () => number; open?: boolean; sound?: boolean };
 const QUICK = { autoOpen: 86400, result: 15 };
+
+const NO_SLOTS: { pos: number; grade: string | null }[] = [];
+const NO_GRADES: string[] = [];
 
 export default function BoardClient({ token, build, quick }: { token: string; build: string; quick?: Quick }) {
   const [cfg, setCfg] = useState<Config | null>(null);
@@ -427,6 +431,13 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
 
   // 초기화면으로 돌아가면 오픈 상태를 비운다
   useEffect(() => { if (step === 'attract') resetOpenState(); }, [step, resetOpenState]);
+
+  // 고르기 판 50칸을 3D 로 덮는다(준비가 안 됐으면 글자 층 그대로)
+  useBoard3d({
+    prep: step === 'list' || step === 'grid' || step === 'open', on: step === 'grid' && !lift,
+    art: cfg ? themeOf(cfg.theme).art : null, dark: cfg ? themeOf(cfg.theme).dark : true,
+    slots: board?.board ?? NO_SLOTS, grades: board?.prizes.map((p) => p.grade) ?? NO_GRADES, sel,
+  });
 
   // 칸을 고르면 그 표의 겉면을 그려 둔다 — 「열기」를 누르는 순간 바로 들려 올라오게
   useEffect(() => {

@@ -226,6 +226,13 @@ export function letterHeight(grade: string, ratio = 1.877) {
 }
 
 /* ------------------------------------------------------------ 표 겉면 */
+/** 고르기 칸의 번호 — Ticket.tsx 와 같은 자리 · 크기(사진 판은 폭 138 기준 78/560 + 3px). tile 은 칸의 CSS 폭 */
+export function tileNumber(g: CanvasRenderingContext2D, art: Art, no: number, W: number, H: number, tile: number) {
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = art.numc;
+  g.font = '700 ' + (art.photo ? 78 * 138 / 560 + 3 : 29) * W / tile + 'px ' + art.numFont; spacing(g, '-0.02em');
+  g.fillText(String(no), art.photo ? Math.min(1, art.photo.perf) * W / 2 : W * 0.37, H / 2); spacing(g, '0px');
+}
+
 export type TicketInfo = { no: number; title: string; store: string; font: string };
 export type TicketImgs = { photo?: HTMLImageElement | null; band?: HTMLImageElement | null; ros?: HTMLImageElement | null };
 
@@ -278,7 +285,7 @@ function wrap(g: CanvasRenderingContext2D, text: string, max: number) {
  * 치수는 카운터 화면의 큰 카드(가로 560px) 기준 — 바꿀 때는 Ticket.tsx · board.css(.peel .cover) 와 같이.
  */
 /** tile 을 주면 고르기 칸(Ticket size='tile')의 겉면 — 값은 화면에 보이는 칸의 폭(px). 칸에서 들려 올라오는 첫머리에만 쓴다 */
-export function ticketCanvas(art: Art, t: TicketInfo, im: TicketImgs, tile = 0) {
+export function ticketCanvas(art: Art, t: TicketInfo, im: TicketImgs, tile = 0, blank = false) {
   const ratio = art.photo?.ratio ?? 2;
   const W = tile ? 640 : 1280, H = Math.round(W / ratio), k = W / 560;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -292,9 +299,7 @@ export function ticketCanvas(art: Art, t: TicketInfo, im: TicketImgs, tile = 0) 
     const cx = (art.photo.perf >= 1 ? 1 : art.photo.perf) * W / 2;
     g.fillStyle = art.numc; g.textAlign = 'center'; g.textBaseline = 'middle';
     if (tile) {
-      // Ticket.tsx PhotoTicket 의 칸 번호 — 폭 138 기준 78/560 + 3px
-      g.font = '700 ' + (78 * 138 / 560 + 3) * W / tile + 'px ' + art.numFont; spacing(g, '-0.02em');
-      g.fillText(String(t.no), cx, H / 2); spacing(g, '0px');
+      if (!blank) tileNumber(g, art, t.no, W, H, tile);
       return c;
     }
     g.font = '700 ' + P(78) + 'px ' + art.numFont; spacing(g, '-0.02em');
@@ -355,9 +360,7 @@ export function ticketCanvas(art: Art, t: TicketInfo, im: TicketImgs, tile = 0) 
   g.globalAlpha = 1;
 
   if (tile) {
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = art.numc;
-    g.font = '700 ' + 29 * px + 'px ' + art.numFont; spacing(g, '-0.02em');
-    g.fillText(String(t.no), W * 0.37, H / 2); spacing(g, '0px');
+    if (!blank) tileNumber(g, art, t.no, W, H, tile);
     g.restore();
     if (art.notch) notchPath(g, W, H); else roundRect(g, 0, 0, W, H, Math.max(1, art.radius * px));
     g.strokeStyle = 'rgba(0,0,0,.42)'; g.lineWidth = 2 * px; g.stroke();
