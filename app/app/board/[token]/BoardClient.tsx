@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sb, getBoard, draw, type Board, type DrawResult, type Prize } from '@/lib/supabase';
 import Ticket from './Ticket';
 import { primeLift, useLift } from './useLift';
-import { gridCls, gridVars } from './gridLook';
+import { gridCls, gridVars, useFitCols } from './gridLook';
 import ResultView from './ResultView';
 import OpenView from './OpenView';
 import { gradeColor, isFlat } from './grade';
@@ -81,6 +81,7 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
   const pullTok = useRef(0);
   // 새 화면 — 고른 표가 칸에서 그대로 들려 올라온다(useLift). 3D 가 준비 안 됐으면 위의 pull 로 간다
   const { lift, begin: beginLift, shown: liftShown, clear: clearLift } = useLift();
+  const gridRef = useFitCols(board?.board.length ?? 0);
   const [result, setResult] = useState<DrawResult | null>(null);
   const [pin, setPin] = useState('');
   const [pinErr, setPinErr] = useState(false);
@@ -708,7 +709,7 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
             티켓을 선택하세요
             <small>{fin?.hidden ? finHint : '구멍이 뚫린 칸은 이미 나간 티켓입니다'}</small>
           </h2>
-          <div className={`tgrid ${gridCls(art, themeOf(cfg.theme).dark)}`} style={gridVars(art)}>
+          <div ref={gridRef} className={`tgrid ${gridCls(art, themeOf(cfg.theme).dark)}`} style={gridVars(art)}>
             {board.board.map((s) => lift?.gone && s.pos === lift.no ? (
               // 표가 빠져나간 자리 — 결과가 먼저 와도 등급은 보이지 않는다
               <div key={s.pos} className="tk2 gone" />

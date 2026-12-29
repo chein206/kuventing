@@ -292,10 +292,13 @@
 }
 
 /* 한 줄 5개. 6~10개로 채우면 밖에서 보이지 않고, 손가락으로 고르기도 좁다.
-   50장이면 10줄이 되어 세로 화면에 딱 맞는다. */
+   50장이면 10줄이 되어 세로 화면에 딱 맞는다.
+   가로 화면처럼 5개로는 넘칠 때만 gridLook.ts 의 useFitCols 가 --cols 를 늘린다. */
 .bd .tgrid{
-  display:grid;grid-template-columns:repeat(5,1fr);gap:14px;
-  flex:1;min-height:0;align-content:center;overflow:auto;
+  display:grid;grid-template-columns:repeat(var(--cols,5),1fr);gap:14px;
+  flex:1;min-height:0;overflow:auto;
+  /* safe — 그래도 넘치면 위에서부터 놓는다. 그냥 center 면 윗줄이 스크롤로도 안 닿는다 */
+  align-content:center;align-content:safe center;
   /* 고른 칸이 떠오르고 테두리가 둘리므로 그만큼 여유를 둔다. 없으면 잘린다 */
   padding:10px 8px
 }

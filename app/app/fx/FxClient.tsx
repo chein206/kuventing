@@ -11,7 +11,7 @@ import OpenView from '../board/[token]/OpenView';
 import { gradeColor, type Tier } from '../board/[token]/grade';
 import Ticket from '../board/[token]/Ticket';
 import { primeLift, useLift, type Lift } from '../board/[token]/useLift';
-import { gridCls, gridVars } from '../board/[token]/gridLook';
+import { gridCls, gridVars, useFitCols } from '../board/[token]/gridLook';
 
 /**
  * 결과 화면 미리보기 — 테마 7개 × 판 4개(피날레 · 금 · 구리 · 은)를 카운터 화면 그대로 돌려 본다.
@@ -170,10 +170,11 @@ function Grid({ art, dark, sel, lift, onPick, onOpen }: {
   art: Parameters<typeof Ticket>[0]['art']; dark: boolean; sel: number; lift?: Lift | null;
   onPick?: (n: number) => void; onOpen?: () => void;
 }) {
+  const gridRef = useFitCols(50);
   return (
     <div className={`page ${lift ? 'under' : ''}`} style={lift?.box}>
       <h2 className="ttl">티켓을 선택하세요<small>구멍이 뚫린 칸은 이미 나간 티켓입니다</small></h2>
-      <div className={`tgrid ${gridCls(art, dark)}`} style={gridVars(art)}>
+      <div ref={gridRef} className={`tgrid ${gridCls(art, dark)}`} style={gridVars(art)}>
         {Array.from({ length: 50 }, (_, i) => i + 1).map((pos) => USED[pos] ? (
           <div key={pos} className="tk2 used">
             <Ticket art={art} size="tile" used num={USED[pos]} gradeColor={gradeColor(USED[pos])} />
