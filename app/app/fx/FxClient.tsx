@@ -10,6 +10,8 @@ import ResultView from '../board/[token]/ResultView';
 import OpenView from '../board/[token]/OpenView';
 import { gradeColor, type Tier } from '../board/[token]/grade';
 import Ticket from '../board/[token]/Ticket';
+import { primeLift, useLift, type Lift } from '../board/[token]/useLift';
+import { gridCls, gridVars } from '../board/[token]/gridLook';
 
 /**
  * 결과 화면 미리보기 — 테마 7개 × 판 4개(피날레 · 금 · 구리 · 은)를 카운터 화면 그대로 돌려 본다.
@@ -17,6 +19,7 @@ import Ticket from '../board/[token]/Ticket';
  * 주소: /fx?theme=light-west&tier=E  (bare=1 이면 고르는 막대를 숨긴다 — 스크린샷용)
  *       /fx?theme=classic&view=keys  버튼 재질만 모아 본다 (PIN 자판 · 취소 · 남은 시간 · 시작 띠)
  *       /fx?theme=dark-west&tier=C&view=open  개봉 화면부터 — 다 열면 결과 화면으로 이어진다
+ *       /fx?theme=dark-west&tier=C&view=pick  티켓 고르기부터 — 칸을 고르고 「이 티켓으로 열기」
  *       /fx?theme=photo-letterpress&view=grid  티켓 고르기 판(50칸, 나간 칸 섞어서)
  */
 const TIERS: { k: Tier; label: string }[] = [
@@ -47,7 +50,10 @@ export default function FxClient(init: { theme: string | null; tier: string | nu
   }));
   const [run, setRun] = useState(0);
   // 개봉부터 볼 때 — 다 열면 결과, 결과가 끝나면 다시 개봉
-  const [phase, setPhase] = useState<'open' | 'result'>(init.view === 'open' ? 'open' : 'result');
+  const [phase, setPhase] = useState<'pick' | 'open' | 'result'>(init.view === 'pick' ? 'pick' : init.view === 'open' ? 'open' : 'result');
+  const first = init.view === 'pick' ? 'pick' as const : 'open' as const;
+  const [sel, setSel] = useState(17);
+  const { lift, begin, shown, clear } = useLift();
   // 카운터 화면처럼 결과가 조금 늦게 도착한다(뽑기 요청이 서버에 다녀오는 시간)
   const [pending, setPending] = useState<DrawResult | null>(null);
   useEffect(() => {
@@ -74,9 +80,9 @@ export default function FxClient(init: { theme: string | null; tier: string | nu
     history.replaceState(null, '', `?theme=${theme}&tier=${tier}${init.view ? `&view=${init.view}` : ''}`);
     setSt({ theme, tier });
     setRun((n) => n + 1);
-    if (init.view === 'open') setPhase('open');
+    if (init.view === 'open' || init.view === 'pick') setPhase(first);
   };
-  const again = () => { setRun((n) => n + 1); if (init.view === 'open') setPhase('open'); };
+  const again = () => { setRun((n) => n + 1); if (init.view === 'open' || init.view === 'pick') setPhase(first); };
 
   return (
     <div className="bd" style={{
@@ -88,8 +94,20 @@ export default function FxClient(init: { theme: string | null; tier: string | nu
         <div className="nm">라멘집 · 미리보기</div>
         <div className="rt"><b>41</b><i>/80</i><small>남은 티켓</small></div>
       </div>
-      {init.view === 'keys' ? <Keys /> : init.view === 'grid' ? <Grid art={def.art} /> : phase === 'open' ? (
-        <OpenView key={`o-${st.theme}-${st.tier}-${run}`} sel={17} pending={pending} art={def.art} dark={def.dark}
+      {init.view === 'keys' ? <Keys /> : init.view === 'grid' ? <Grid art={def.art} dark={def.dark} sel={18} /> : null}
+      {(phase === 'pick' || (phase === 'open' && lift)) && (
+        <Grid art={def.art} dark={def.dark} sel={phase === 'pick' ? sel : lift?.no ?? 0} lift={lift}
+              onPick={(n) => {
+                setSel(n);
+                import('../board/[token]/fx3d/open3d').then((m) => { m.getOpen()?.warm(); m.primeDesk(def.art); });
+                import('../board/[token]/fx3d/result3d').then((m) => m.getStage()?.warm());
+                primeLift(def.art, { no: n, title: '10월 뽑기', store: '라멘집 · 미리보기', font: fontOf(null).stack });
+              }}
+              onOpen={() => { begin(sel); setPhase('open'); }} />
+      )}
+      {init.view === 'keys' || init.view === 'grid' || phase === 'pick' ? null : phase === 'open' ? (
+        <OpenView key={`o-${st.theme}-${st.tier}-${run}`} sel={init.view === 'pick' ? sel : 17} pending={pending} art={def.art} dark={def.dark}
+                  tile={lift?.from ?? null} onShown={shown} onLanded={clear}
                   title="10월 뽑기" store="라멘집 · 미리보기" font={fontOf(null).stack}
                   autoOpenSeconds={45} lastOneLabel="피날레 보너스"
                   onOpened={() => setPhase('result')} />
@@ -148,21 +166,26 @@ const USED: Record<number, string> = {
   21: 'E', 22: 'E', 23: 'C', 24: 'B', 25: 'C', 27: 'E', 28: 'E', 29: 'E', 30: 'A', 31: 'C', 33: 'E', 34: 'E',
   37: 'E', 38: 'D', 39: 'B', 40: 'D', 41: 'D', 42: 'C', 43: 'D', 45: 'E', 48: 'E', 49: 'E',
 };
-function Grid({ art }: { art: Parameters<typeof Ticket>[0]['art'] }) {
+function Grid({ art, dark, sel, lift, onPick, onOpen }: {
+  art: Parameters<typeof Ticket>[0]['art']; dark: boolean; sel: number; lift?: Lift | null;
+  onPick?: (n: number) => void; onOpen?: () => void;
+}) {
   return (
-    <div className="page">
+    <div className={`page ${lift ? 'under' : ''}`} style={lift?.box}>
       <h2 className="ttl">티켓을 선택하세요<small>구멍이 뚫린 칸은 이미 나간 티켓입니다</small></h2>
-      <div className="tgrid">
+      <div className={`tgrid ${gridCls(art, dark)}`} style={gridVars(art)}>
         {Array.from({ length: 50 }, (_, i) => i + 1).map((pos) => USED[pos] ? (
           <div key={pos} className="tk2 used">
             <Ticket art={art} size="tile" used num={USED[pos]} gradeColor={gradeColor(USED[pos])} />
           </div>
         ) : (
-          <div key={pos} className={`tk2 ${pos === 18 ? 'sel' : ''}`}>
-            <Ticket art={art} size="tile" num={String(pos)} sel={pos === 18} />
+          lift?.gone && lift.no === pos ? <div key={pos} className="tk2 gone" /> :
+          <div key={pos} data-pos={pos} className={`tk2 ${pos === sel ? 'sel' : ''}`} onClick={() => onPick?.(pos)}>
+            <Ticket art={art} size="tile" num={String(pos)} sel={pos === sel} />
           </div>
         ))}
       </div>
+      {onOpen && <div className="rowbtn"><button className="big ghost" style={{ flex: 1 }}>랜덤</button><button className="big cd" style={{ flex: 2 }} onClick={onOpen}>이 티켓으로 열기</button></div>}
     </div>
   );
 }

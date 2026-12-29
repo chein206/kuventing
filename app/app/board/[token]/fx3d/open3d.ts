@@ -27,6 +27,7 @@ export { primeSlips } from './paint';
 import type { Art } from '@/lib/boardArt';
 import { bakeOn, deskOf, deskOn, dustOf, flipOn } from '@/lib/fxSwitch';
 import { lend, reclaim } from './flip';
+import { dropMat, liftAt, peelLine } from './lift';
 import { type Curl, CURL_GLSL, curlShape, DeskPlane, Dust } from './desk';
 export { primeDesk } from './desk';
 import { tierOf, type Tier } from '../grade';
@@ -63,6 +64,8 @@ export type OpenFrame = {
   /** 이 프레임에 심장이 뛰었으면 그 세기(첫 박 k · 둘째 박 0.55k), 아니면 0 — 소리가 같은 박자로 따라간다 */
   beat: number;
   done: boolean;
+  /** 판에서 들려 올라오는 중 — 손잡이 · 화살표를 감춘다 */
+  fly: boolean;
 };
 
 export type OpenOpts = {
@@ -86,8 +89,12 @@ export type OpenOpts = {
   lost?: () => void;
   /** 판에서 돌아 나온 카드가 멈춘 자리(화면 px · 가운데와 폭) — 표가 여기서 시작해 제자리로 간다 */
   from?: { x: number; y: number; w: number } | null;
-  /** 표가 화면에 처음 그려진 뒤 — 돌아 나온 카드를 걷는다 */
+  /** 표가 화면에 처음 그려진 뒤 — 돌아 나온 카드를 걷는다(판에서 들 때는 칸을 비운다) */
   shown?: () => void;
+  /** 고른 칸의 자리(화면 px · 가운데와 폭)와 칸의 원래 폭 — 있으면 표가 그 칸에서 그대로 들려 올라온다(4단계) */
+  tile?: { x: number; y: number; w: number; css: number } | null;
+  /** 들려 올라온 표가 개봉 자리에 앉고 판이 다 가려졌다 — 뒤의 판을 걷는다 */
+  landed?: () => void;
 };
 
 /* ------------------------------------------------------------ 셰이더 */
@@ -99,6 +106,7 @@ const TICKET_VS = `
   uniform float uC; uniform float uR; uniform float uPhi; uniform float uW; uniform float uK;
   varying vec2 vUv; varying vec3 vN; varying float vShade; varying float vD;
   #ifdef DESK
+  uniform float uBow; uniform float uEven;
   ${CURL_GLSL}
   #endif
   void main(){
@@ -115,9 +123,14 @@ const TICKET_VS = `
       p.xy += uAx * (d - x); p.z = z;
       float a = bend(d); n = vec3(uAx * sin(a), cos(a));
     }
+    // 날아오는 동안 종이가 살짝 휜다 — 옆으로 섰을 때도 한 줄로 사라지지 않는다
+    float bx = p.x / uW;
+    p.z += uBow * uW * bx * bx; n = normalize(n - vec3(2.0 * uBow * bx, 0.0, 0.0));
     float s = clamp(uC / (30.0 * uK), 0.0, 1.0);
     // 넘어간 종이가 아직 붙은 쪽에 드리우는 그늘 — 선 바로 옆은 짙고, 덮은 자리까지 옅게 이어진다
     vShade = d < 0.0 ? 1.0 - s * (0.34 * exp(d / (38.0 * uK)) + 0.2 * exp(d / (150.0 * uK))) : 1.0;
+    // 들려 올라올 때는 종이가 덮는 게 아니라 휘기만 한다 — 선에 그늘이 지면 접힌 자국으로 보인다
+    vShade = mix(vShade, 1.0, min(1.0, uEven * 6.0));
     #else
     float xl = p.x + uW * 0.5;
     float d = uC - xl;
@@ -144,6 +157,9 @@ const TICKET_FS = `
   uniform sampler2D map; uniform vec3 uBack; uniform vec3 uL; uniform float uOpacity;
   uniform float uC; uniform float uW; uniform float uK; uniform float uSeam; uniform float uTime;
   varying vec2 vUv; varying vec3 vN; varying float vShade; varying float vD;
+  #ifdef DESK
+  uniform float uEven;
+  #endif
   #ifdef BAKE
   uniform sampler2D pmap; uniform vec2 uPap;
   #endif
@@ -160,6 +176,10 @@ const TICKET_FS = `
     vec3 base = gl_FrontFacing ? tc.rgb : uBack * (0.82 + 0.18 * tc.r);
     vec3 L = normalize(uL);
     float diff = max(dot(n, L), 0.0);
+    #ifdef DESK
+    // 날아오며 등지고 도는 순간에도 종이가 거멓게 죽지 않게 — 앉으면 0 이라 그림이 그대로다
+    diff = mix(diff, 0.755, uEven);
+    #endif
     vec3 h = normalize(L + vec3(0.0, 0.0, 1.0));
     // 종이는 무광이다 — 넓게 번들거리면 평평한 면 전체에 흰빛이 얹혀 잉크가 회색으로 바랜다.
     // 좁게 잡아 말려 올라간 곡면에만 광택 한 줄이 서게 한다
@@ -278,6 +298,7 @@ const FLOOR2_FS = `
 /** 찢기는 선에서 튀는 불티 — 갓 튄 것은 흰빛, 식으면서 노랑 → 주황 → 빨강. 꼬리(선)로 궤적을 남긴다 */
 class Sparks {
   private i = 0;
+  private parts: { visible: boolean }[] = [];
   /** 살아 있는 불꽃이 없다 — 버퍼를 다시 올리지 않는다 */
   private quiet = false;
   private p: Float32Array; private v: Float32Array; private life: Float32Array; private max: Float32Array;
@@ -306,6 +327,7 @@ class Sparks {
     gl.setAttribute('position', this.la); gl.setAttribute('color', this.lc);
     const lines = new LineSegments(gl, new LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: AdditiveBlending }));
     pts.frustumCulled = false; lines.frustumCulled = false;
+    this.parts = [pts, lines];
     scene.add(pts, lines);
   }
   emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number) {
@@ -316,6 +338,8 @@ class Sparks {
     this.quiet = false;
   }
   clear() { this.life.fill(0); this.quiet = false; this.update(0, 1); }
+  /** 꺼진 불티도 까만 점으로 자리를 막는다(투명한 캔버스) — 그동안 통째로 감춘다 */
+  show(v: boolean) { for (const o of this.parts) o.visible = v; }
   update(dt: number, s: number) {
     if (this.quiet) return;
     let alive = 0;
@@ -375,6 +399,13 @@ class OpenScene implements Runner {
   private plane: DeskPlane | null = null;
   private dust: Dust | null = null;
   private kind: 'spark' | 'paper' | 'pearl' = 'spark';
+  private bow = { value: 0 }; private even = { value: 0 };
+  /** 표의 두 그물 — 밀어 여는 동안은 가로로 촘촘하게, 모서리가 들릴 때는 비스듬한 선이 계단지지 않게 사방으로 */
+  private pushGeo: PlaneGeometry | null = null; private liftGeo: PlaneGeometry | null = null;
+  /** 판에서 들려 올라오는 중 — 앉을 때까지 손을 받지 않는다 */
+  private flying = false; private veiled = false;
+  private tile3 = new Vector3(); private tileS = 1; private tileTex: Texture | null = null; private bigTex: Texture | null = null;
+  private drop = new Mesh(new PlaneGeometry(1, 1), dropMat());
   private curlU = { uLen: { value: 74 }, uDroop: { value: .3 }, uAx: { value: new Vector2(1, 0) } };
   private curl: Curl = { bulge: 0, far: 0, top: 0 };
   /** 손가락 높이(-1 아래 ~ 1 위) — 잡은 쪽이 앞서 넘어간다. skew 는 따라가는 지금 각도 */
@@ -427,7 +458,7 @@ class OpenScene implements Runner {
     const bu = this.bakeU, extra: Record<string, { value: unknown }> = this.bake ? { pmap: bu.pmap, uPap: bu.uPap } : {};
 
     this.ticket = new Mesh(new PlaneGeometry(1, 1), new ShaderMaterial({
-      uniforms: { ...this.tickU, ...extra, ...(this.desk ? this.curlU : {}) }, vertexShader: TICKET_VS, fragmentShader: TICKET_FS, side: DoubleSide, transparent: true,
+      uniforms: { ...this.tickU, ...extra, ...(this.desk ? { ...this.curlU, uBow: this.bow, uEven: this.even } : {}) }, vertexShader: TICKET_VS, fragmentShader: TICKET_FS, side: DoubleSide, transparent: true,
       defines: { ...(this.bake ? { BAKE: 1 } : {}), ...(this.desk ? { DESK: 1 } : {}), GRAIN: this.desk ? '0.28' : '0.7' },
     }));
     this.ticket.renderOrder = 2;
@@ -448,6 +479,8 @@ class OpenScene implements Runner {
 
     this.sparks = new Sparks(this.scene, 700);
     this.conf = new Confetti(this.scene, 560);
+    this.drop.renderOrder = -2; this.drop.frustumCulled = false; this.drop.visible = false;
+    this.scene.add(this.drop);
     if (this.desk) {
       this.plane = new DeskPlane(this.scene, this.ph);
       this.dust = new Dust(this.scene, 420);
@@ -455,6 +488,8 @@ class OpenScene implements Runner {
     }
   }
 
+  /** 다 구웠다 — 이때부터는 누르자마자 표를 띄울 수 있다 */
+  warmed = false;
   /** 셰이더를 미리 굽는다 — 상품 목록 · 티켓 고르기 동안 불러 둔다 */
   warm() {
     if (!this.warming) this.warming = (async () => {
@@ -463,6 +498,7 @@ class OpenScene implements Runner {
         this.bakeU.pmap.value = paperTex(); this.bakeU.mcap.value = metalTex('gold');
       }
       await this.gl.compile(this.scene, this.cam);
+      this.warmed = true;
     })();
     return this.warming;
   }
@@ -476,16 +512,25 @@ class OpenScene implements Runner {
     this.opts = o;
     this.ratio = o.art.photo?.ratio ?? 2;
     this.TW = 0;
-    this.gl.attach(o.host);
+    // 판에서 들어 올릴 때는 투명하게 시작한다 — 뒤의 판이 그대로 보인다
+    this.gl.attach(o.host, o.tile ? 0 : 1);
 
     const a = o.art;
     // 겉면은 판에서 돌아 나오는 동안 그려 둔 것을 그대로 쓴다 — 카드와 3D 표가 같은 그림이고, 여기서 그리는 시간도 없다
-    const face = await ticketFace(a, o.ticket);
+    const [face, small] = await Promise.all([ticketFace(a, o.ticket), o.tile ? tileFace(a, o.ticket, o.tile.css) : null]);
     if (my !== this.token) return;
     const tt = new CanvasTexture(face);
     tt.colorSpace = SRGBColorSpace; tt.anisotropy = 8;
     this.tex = [tt];
-    this.tickU.map.value = tt;
+    this.bigTex = tt; this.tileTex = null;
+    if (small) {
+      const st = new CanvasTexture(small);
+      st.colorSpace = SRGBColorSpace; st.anisotropy = 8;
+      this.tex.push(st); this.tileTex = st;
+    }
+    this.flying = !!o.tile; this.veiled = !!o.tile; this.gl0 = 0; this.sparks.show(!o.tile);
+    this.floor.visible = !this.flying; this.drop.visible = false; this.bow.value = this.even.value = 0;
+    this.tickU.map.value = this.tileTex ?? tt;
     // 말려 올라간 뒷면 — 사진 판은 크라프트지, 그 밖은 종이색 그대로
     this.tickU.uBack.value.set(a.photo ? (a.photo.back ?? '#CDBB98') : a.pap);
 
@@ -512,6 +557,7 @@ class OpenScene implements Runner {
     this.plane?.set(deskOf(a), o.dark, (x) => this.gl.r.initTexture(x));
 
     this.gl.r.initTexture(tt);
+    if (this.tileTex) this.gl.r.initTexture(this.tileTex);
     await this.warm();
     if (my !== this.token) return;
     this.group.visible = true;
@@ -573,7 +619,7 @@ class OpenScene implements Runner {
 
   /** 손으로 민다 — 연 정도(0~1). OPEN_AT 을 넘으면 나머지는 저절로 열린다 */
   setTarget(p: number) {
-    if (!this.live || !this.ready || this.locked || this.done) return;
+    if (!this.live || !this.ready || this.locked || this.done || this.flying) return;
     this.target = c01(p);
   }
 
@@ -582,7 +628,7 @@ class OpenScene implements Runner {
 
   /** 버튼 · 방치 — slow 면 쪼듯이 천천히, 아니면 단숨에 */
   autoOpen(slow: boolean) {
-    if (!this.live || !this.ready || this.done) return;
+    if (!this.live || !this.ready || this.done || this.flying) return;
     this.locked = true;
     const cur = this.c;
     if (!slow) { this.auto = { k: [[0, cur], [Math.max(250, 550 * (1 - cur)), 1]], t0: performance.now() / 1000, first: true }; return; }
@@ -618,8 +664,8 @@ class OpenScene implements Runner {
   }
   private release() {
     this.live = false; this.ready = false;
-    this.group.visible = false;
-    this.tickU.map.value = this.ph;
+    this.group.visible = false; this.drop.visible = false; this.flying = false;
+    this.tickU.map.value = this.ph; this.tileTex = this.bigTex = null;
     this.tex.forEach((t) => t.dispose()); this.tex = [];
     if (!this.out) this.dropSlip();
     this.sparks.clear(); this.dust?.clear(); this.plane?.off();
@@ -683,6 +729,10 @@ class OpenScene implements Runner {
       this.from3.set(o.from.x - c.left - c.width / 2, c.top + c.height / 2 - o.from.y, 0);
       this.s0 = o.from.w / this.TW;
     }
+    if (o.tile && this.TW) {
+      this.tile3.set(o.tile.x - c.left - c.width / 2, c.top + c.height / 2 - o.tile.y, 0);
+      this.tileS = o.tile.w / this.TW;
+    }
     this.group.position.copy(this.at);
     this.rays.mesh.position.set(this.at.x, this.at.y, -480);
     if (this.plane) {
@@ -694,7 +744,11 @@ class OpenScene implements Runner {
     this.TW = TW; this.TH = TW / this.ratio; this.s = TW / 560;
     const s = this.s, TH = this.TH;
     const swap = (m: Mesh, g: BufferGeometry) => { m.geometry.dispose(); m.geometry = g; };
-    swap(this.ticket, new PlaneGeometry(TW, TH, 180, this.desk ? 10 : 2));
+    this.pushGeo?.dispose(); this.liftGeo?.dispose();
+    this.pushGeo = new PlaneGeometry(TW, TH, 180, this.desk ? 10 : 2);
+    this.liftGeo = this.opts?.tile ? new PlaneGeometry(TW, TH, 96, 52) : null;
+    if (this.ticket.geometry !== this.pushGeo) this.ticket.geometry.dispose();
+    this.ticket.geometry = this.flying && this.liftGeo ? this.liftGeo : this.pushGeo;
     // 바닥은 표보다 살짝 작게 — 사진 원판의 들쭉날쭉한 가장자리 밖으로 비어져 나오지 않게
     swap(this.floor, new PlaneGeometry(TW * .985, TH * .985));
     this.tickU.uW.value = TW; this.tickU.uR.value = 42 * s; this.tickU.uK.value = s;
@@ -719,7 +773,7 @@ class OpenScene implements Runner {
 
     // 손 · 자동 열기 — 넘을 선을 넘으면 나머지는 저절로
     if (this.auto) this.target = this.autoAt(t);
-    else if (this.peek && this.ready && !this.locked && !this.done) {
+    else if (this.peek && this.ready && !this.locked && !this.done && !this.flying) {
       // 사인 제곱 — 천천히 들렸다 천천히 내려앉는다
       const e = t - this.peekT0, u = e % PEEK_EVERY;
       this.target = e > 0 && u < PEEK_FOR ? PEEK * Math.pow(Math.sin(Math.PI * u / PEEK_FOR), 2) : 0;
@@ -739,10 +793,11 @@ class OpenScene implements Runner {
     this.tension += ((this.done ? 0 : sstep(.42, .86, p)) - this.tension) * Math.min(1, dt * 5);
     const k = this.tension;
 
-    if (!this.done) {
+    if (this.flying) this.fly(o);
+    else if (!this.done) {
       // 들어올 때 — 판에서 뽑혀 나온 표가 탁자에 눕는다.
       // 돌아 나온 카드 자리에서 시작하면 카드가 걷히는 동안(FROM_HOLD) 그대로 있다가 제자리로 간다
-      const ki = eOutCubic(c01((this.from3 ? this.it - FROM_HOLD : this.it) / .6));
+      const ki = o.tile ? 1 : eOutCubic(c01((this.from3 ? this.it - FROM_HOLD : this.it) / .6));
       // 두근거림 — 글자에 가까울수록 빨라진다. 첫 박(0.1) · 둘째 박(0.28)을 지나면 소리에 알린다
       const ph0 = this.hb % 1;
       this.hb += dt * (1 + 1.9 * k);
@@ -793,7 +848,7 @@ class OpenScene implements Runner {
     this.tickU.uTime.value = t;
     if (!this.done) {
       // 처음 뜰 때는 빛줄기 · 빛 망울이 0.5초에 걸쳐 차오른다 — 첫 프레임에 확 켜지지 않게
-      const glow = eOutCubic(c01(this.it / .5));
+      const glow = eOutCubic(c01((o.tile ? this.it - .86 : this.it) / .5));
       this.rays.u.uAmp.value = (.08 + p * .3) * (1 - .85 * k) * this.rayK * glow;
       this.bok.u.uAmp.value = (.35 + p * .3) * (1 - .7 * k) * this.bokK * glow;
     }
@@ -803,7 +858,7 @@ class OpenScene implements Runner {
       // 새 화면에서는 열기 전에 빛줄기를 쓰지 않는다 — 탁자 위에 놓인 표에는 등불 하나면 된다. 다 열리는 순간에만 터진다
       if (!this.done) this.rays.u.uAmp.value = 0;
       // 바닥은 표가 내려앉는 동안 나타나고, 결과 화면으로 넘어가기 직전에 걷힌다(다음 화면에는 바닥이 없다)
-      const want = !this.plane.ready ? 0 : this.done ? 1 - sstep(HOLD - .55, HOLD - .05, this.ft) : 1;
+      const want = !this.plane.ready || this.veiled && this.gl0 < .3 ? 0 : this.done ? 1 - sstep(HOLD - .55, HOLD - .05, this.ft) : 1;
       this.deskOp = this.done ? Math.min(this.deskOp, want) : Math.min(want, this.deskOp + dt / .45);
       P.uOp.value = this.deskOp; P.uHush.value = o.dark ? k : 0;
       P.uLeak.value = this.floorU.uLeak.value; P.uFold.value = cx - TW / 2;
@@ -811,6 +866,8 @@ class OpenScene implements Runner {
       // 세기가 0이면 그리지 않는다 — 안 보여도 화면 전체를 한 번 칠하는 값이 든다
       this.rays.mesh.visible = this.rays.u.uAmp.value > .002; this.bok.pts.visible = this.bok.u.uAmp.value > .002;
     }
+    // 투명한 캔버스에 더하기로 그리면 그 자리가 까맣게 막힌다 — 바탕이 다 찰 때까지 쉰다
+    if (this.veiled) this.rays.mesh.visible = this.bok.pts.visible = false;
 
     // 찢기는 선에서 불꽃 — 빨리 밀수록 많이 튀고, 천천히 쪼면 잦아든다. 표 끝이 혼자 들썩일 때(peek)는 튀지 않는다
     if (live && !this.peek) {
@@ -835,7 +892,8 @@ class OpenScene implements Runner {
 
     // 카메라 — 숨 쉬듯 흔들리고, 글자 구간에서는 글자 쪽으로 다가간다
     const cp = this.cam.position;
-    cp.set(this.look.x + Math.sin(t * .31) * 24, this.look.y + Math.sin(t * .23) * 16, this.gl.D * (1 + this.punch * .08) / this.zoom);
+    const sway = o.tile ? c01((this.it - .3) / 1.2) : 1;
+    cp.set(this.look.x + Math.sin(t * .31) * 24 * sway, this.look.y + Math.sin(t * .23) * 16 * sway, this.gl.D * (1 + this.punch * .08) / this.zoom);
     if (this.shake > 0) {
       cp.x += (Math.random() - .5) * 34 * this.shake; cp.y += (Math.random() - .5) * 34 * this.shake;
       this.shake = Math.max(0, this.shake - dt * 1.4);
@@ -850,8 +908,42 @@ class OpenScene implements Runner {
     const x = (this.v.x * .5 + .5) * g.W + this.off.x, y = (-this.v.y * .5 + .5) * g.H + this.off.y;
     this.v.copy(this.letterW).project(this.cam);
     const lx = (this.v.x * .5 + .5) * g.W + this.off.x, ly = (-this.v.y * .5 + .5) * g.H + this.off.y;
-    o.frame({ x, y, lx, ly, p, k, beat: this.done ? 0 : this.beat, done: this.done });
+    o.frame({ x, y, lx, ly, p, k, beat: this.done || this.flying ? 0 : this.beat, done: this.done, fly: this.flying });
     this.beat = 0;
+  }
+
+  /** 바탕이 찬 정도(0~1) — 바닥은 판이 가려지기 시작한 뒤에 나타난다 */
+  private gl0 = 0;
+  /** 고른 칸에서 들려 올라와 개봉 자리로 — 움직임은 lift.ts */
+  private fly(o: OpenOpts) {
+    const G = this.group, s = this.s, TW = this.TW, TH = this.TH, P = liftAt(this.it - .04, this.reduce);
+    const k = this.tileS + (1 - this.tileS) * P.go, z = 330 * s * P.up;
+    G.position.lerpVectors(this.tile3, this.at, P.go); G.position.z = z;
+    G.scale.setScalar(k);
+    G.rotation.set(-.24 * P.go, -P.spin, P.roll);
+    this.tickU.uC.value = peelLine(P.peel * TW, TW, TH, this.curlU.uAx.value);
+    this.tickU.uPhi.value = 1.3; this.curlU.uLen.value = 150 * s; this.curlU.uDroop.value = 0;
+    this.bow.value = .2 * P.bow; this.even.value = (o.dark ? .35 : .88) * (1 - P.go ** 5);
+    // 뒷면이 보이는 사이에 칸 그림을 큰 표 그림으로 바꾼다(돌지 않으면 가는 길 가운데에서)
+    if (this.bigTex && (this.reduce ? P.go > .5 : P.spin > Math.PI)) this.tickU.map.value = this.bigTex;
+    // 판 위의 그늘 — 뜬 만큼 아래로 비켜나고 번진다. 판이 가려지면 카운터 바닥의 그늘이 잇는다
+    const m = this.drop, D = (m.material as ShaderMaterial).uniforms, h = z + P.peel * 60 * s;
+    m.visible = P.veil < 1;
+    m.position.set(G.position.x + h * .1, G.position.y - h * .2 - 2, 0);
+    D.uHalf.value.set(TW / 2 * k * Math.max(.12, Math.abs(Math.cos(P.spin))) * .97, TH / 2 * k * .97);
+    D.uBlur.value = 5 + h * .22; D.uK.value = .6 / (1 + h / (190 * s)) * (1 - P.veil);
+    if (this.plane) this.plane.u.uLift.value = 5 * s + z + 60 * s * (1 - P.go);
+    this.gl0 = P.veil;
+    this.gl.veil(P.veil);
+    if (P.done) {
+      this.flying = false; this.veiled = false; this.sparks.show(true); G.rotation.set(-.24, 0, 0); this.drop.visible = false; this.floor.visible = true;
+      G.position.copy(this.at); this.bow.value = this.even.value = 0;
+      if (this.pushGeo) this.ticket.geometry = this.pushGeo;
+      this.bigTex && (this.tickU.map.value = this.bigTex);
+      this.hb = 0;
+      this.gl.veil(1);
+      o.landed?.();
+    }
   }
 
   /** 종이 말림 — 넘어갈수록 더 눕고, 빨리 밀면 뒤로 휘청인다. 손가락 높이만큼 접히는 선이 비스듬해진다 */
@@ -917,6 +1009,19 @@ export function ticketFace(art: Art, t: TicketInfo) {
     art.ros && art.rosSrc ? loadImg(art.rosSrc) : null,
   ]).then(([photo, band, ros]) => ticketCanvas(art, t, { photo, band, ros }));
   face = { art, t: { ...t }, p };
+  return p;
+}
+
+let small: { art: Art; no: number; css: number; p: Promise<HTMLCanvasElement> } | null = null;
+/** 고르기 칸의 겉면 — 들려 올라오는 첫머리에 칸과 똑같이 보이게. 칸을 고르는 순간 그려 둔다 */
+export function tileFace(art: Art, t: TicketInfo, css: number) {
+  if (small && small.art === art && small.no === t.no && Math.abs(small.css - css) < 1) return small.p;
+  const p = Promise.all([
+    art.photo ? loadImg(art.photo.src) : null,
+    art.band && art.bandSrc ? loadImg(art.bandSrc) : null,
+    art.ros && art.rosSrc ? loadImg(art.rosSrc) : null,
+  ]).then(([photo, band, ros]) => ticketCanvas(art, t, { photo, band, ros }, css));
+  small = { art, no: t.no, css, p };
   return p;
 }
 

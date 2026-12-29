@@ -18,6 +18,7 @@ import {
   PlaneGeometry, PMREMGenerator, Points, Quaternion, type Scene, ShaderMaterial, SRGBColorSpace,
   type Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
+import { liftOn } from '@/lib/fxSwitch';
 import { envCanvas } from './paint';
 import type { Tier } from '../grade';
 
@@ -286,6 +287,7 @@ export class Gl {
   envLight: Texture | null = null;
   W = 800; H = 1280; D = 2400; uScale = 1;
   pr = 1.5; lite = false;
+  private bg = new Color('#0E0E10');
   private host: HTMLElement | null = null;
   private ro: ResizeObserver | null = null;
   private cur: Runner | null = null;
@@ -298,7 +300,8 @@ export class Gl {
     this.canvas.className = 'fx3d';
     this.canvas.setAttribute('aria-hidden', 'true');
     try {
-      this.r = new WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
+      // 투명한 캔버스는 표가 판에서 들려 올라오는 동안만 쓴다(veil) — 그 밖에는 바탕이 불투명해 예전과 같은 그림이다
+      this.r = new WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: liftOn(), powerPreference: 'high-performance' });
     } catch { return; }
     this.r.outputColorSpace = SRGBColorSpace;
     this.pr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -322,7 +325,7 @@ export class Gl {
   get current() { return this.cur; }
 
   /** 캔버스를 화면에 붙인다. 바탕은 테마의 판 색 그대로 — 캔버스가 화면 전체를 덮는다 */
-  attach(host: HTMLElement) {
+  attach(host: HTMLElement, alpha = 1) {
     clearTimeout(this.idle);
     const fresh = this.canvas.parentElement !== host;
     if (fresh) host.prepend(this.canvas);
@@ -335,12 +338,15 @@ export class Gl {
     // body 의 배경색은 테마가 바뀔 때 0.35초 동안 번져 가므로(transition) 그 순간 값을 읽으면 이전 테마 색이 나온다.
     // 변수(--page)는 번지지 않아 바로 최종 색이다
     const page = getComputedStyle(document.documentElement).getPropertyValue('--page').trim();
-    this.r.setClearColor(new Color(page || getComputedStyle(document.body).backgroundColor || '#0E0E10'), 1);
+    this.bg.set(page || getComputedStyle(document.body).backgroundColor || '#0E0E10');
+    this.veil(alpha);
     this.fit();
     // 새로 붙일 때는 판 색으로 비운다 — 몇 분 전 장면이 잠깐 비치지 않게.
     // 붙어 있는 채로 넘겨받을 때(개봉 → 결과)는 비우지 않는다 — 앞 장면의 마지막 그림이 다음 그림까지 이어 준다
     if (fresh) this.r.clear();
   }
+  /** 바탕의 불투명도 — 0 이면 뒤의 판(글자 층)이 그대로 비친다. 더하기 섞기로 그리는 것(빛줄기 · 불티)은 1 일 때만 켠다 */
+  veil(a: number) { this.r.setClearColor(this.bg, a); }
   detach() {
     this.ro?.disconnect(); this.ro = null; this.host = null;
     this.canvas.remove();

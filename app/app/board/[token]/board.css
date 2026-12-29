@@ -782,6 +782,43 @@
 }
 /* 사진이 없는 테마에서는 위 상자가 그냥 투명한 여백이 된다 */
 
+/* ---------- 두께가 있는 판 (3D 보강 4단계 「가」 — lib/fxSwitch.ts liftOn · gridLook.ts) ----------
+   남은 표는 옆면이 보이게 도톰하고, 나간 칸은 안으로 파인다. 그림자는 멈춰 있는 그림이라 한 번만 칠한다.
+   티켓 안쪽 그늘(inline)을 덮어야 하므로 !important 를 쓴다. 고른 칸(.sel)은 원래 테두리를 그대로 둔다 */
+.bd .tgrid.deep{
+  --e1:color-mix(in srgb,var(--tk-edge) 82%,#000);--e2:color-mix(in srgb,var(--tk-edge) 66%,#000);
+  --pit:rgba(0,0,0,.75);--lip:rgba(255,226,180,.2);--fall:rgba(0,0,0,.6)
+}
+.bd .tgrid.deep.lit{
+  --e1:color-mix(in srgb,var(--tk-edge) 88%,#5A3428);--e2:color-mix(in srgb,var(--tk-edge) 74%,#5A3428);
+  --pit:rgba(60,34,36,.5);--lip:rgba(255,255,255,.6);--fall:rgba(74,42,46,.32);
+  /* 밝은 판 둘레를 까맣게 죽이지 않는다 */
+  box-shadow:inset 0 0 46px 8px rgba(96,62,56,.16),inset 0 2px 0 rgba(255,255,255,.5)
+}
+.bd .tgrid.deep.ph .tk2>div{border-radius:6px!important}
+.bd .tgrid.deep .tk2:not(.used,.gone,.sel)>div{
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.16),0 1px 0 var(--e1),0 2px 0 var(--e1),0 3px 0 var(--e2),0 7px 9px var(--fall)!important
+}
+.bd .tgrid.deep.ph .tk2:not(.used,.gone,.sel)>div{box-shadow:0 1px 0 var(--e1),0 2px 0 var(--e1),0 3px 0 var(--e2),0 7px 9px var(--fall)!important}
+.bd .tgrid.deep .tk2.used>div::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;z-index:4;pointer-events:none;
+  box-shadow:inset 0 6px 9px var(--pit),inset 3px 0 5px var(--pit),inset 0 -1px 0 var(--lip)
+}
+/* 옆구리가 파인 표(처음 만든 판)는 마스크가 바깥 그림자를 자른다 — 칸에 건다 */
+.bd .tgrid.deep.cut .tk2:not(.used,.gone,.sel){filter:drop-shadow(0 2px 0 var(--e2)) drop-shadow(0 4px 4px var(--fall))}
+/* 표가 빠져나간 빈 칸 */
+.bd .tk2.gone{
+  border-radius:6px;transition:none;background:rgba(0,0,0,.62);
+  box-shadow:inset 0 7px 11px rgba(0,0,0,.85),inset 4px 0 6px rgba(0,0,0,.5),inset 0 -1px 0 var(--lip)
+}
+.bd .tgrid.lit .tk2.gone{background:color-mix(in srgb,var(--tk-edge) 52%,#4A3230);
+  box-shadow:inset 0 7px 11px rgba(50,26,30,.55),inset 4px 0 6px rgba(50,26,30,.3),inset 0 -1px 0 var(--lip)}
+/* 표가 들려 올라오는 동안 판은 제자리에 못 박힌다 — 그 위에 투명한 3D 캔버스와 개봉 글자 층이 놓인다 */
+.bd .page.under{position:absolute;z-index:0;pointer-events:none}
+.bd .page.under .rowbtn{opacity:0;transition:opacity .2s}
+.bd .page.under .ttl{opacity:0;transition:opacity .3s .3s}
+.bd .op3wrap.lift{animation:opIn .35s .72s ease-out both}
+
 /* 천공선에서 새는 빛 — 사진의 실제 천공 자리(--left)에 맞춘다.
    사진 판은 그라인더 불꽃을 쓰지 않는다. 종이표에서 용접 불꽃이 튀는 것이
    가장 큰 위화감이었다. 대신 뚫린 자리에서 빛이 샌다. */
@@ -831,7 +868,8 @@
    그림(카드 · 메달 · 빛줄기 · 색종이)은 fx3d/result3d 가 캔버스에 그린다.
    글자 층은 카드와 메달 자리를 비워 두고, 3D 가 그 자리를 재서 맞춰 앉는다.
    ============================================================ */
-.bd canvas.fx3d{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;display:block}
+/* 층은 1 — 들려 올라오는 표가 판(.page.under, 0) 위에 놓인다. 같은 1 인 글자 층은 문서에서 뒤에 있어 캔버스 위로 온다 */
+.bd canvas.fx3d{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;display:block}
 /* 캔버스(위치 지정된 층)보다 위에 오도록 상단 바와 글자 층에 층 번호를 준다 */
 .bd .bar{position:relative;z-index:2}
 .bd .res3wrap{position:relative;z-index:1}

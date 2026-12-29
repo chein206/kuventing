@@ -38,6 +38,14 @@ let desk: boolean | null = null, dust: boolean | null = null, flip: boolean | nu
  * false 로 바꿔 배포하면 쪽지가 멀리서 날아오던 예전 결과 화면. 주소에 ?flip=0 · ?flip=1 로 그 화면만 바꿔 본다
  */
 const FX_FLIP = true;
+/**
+ * 3D 보강 4단계 「가」(판에 두께 · 고른 표가 칸에서 그대로 들려 올라와 개봉 표가 된다) 스위치 —
+ * false 로 바꿔 배포하면 카드가 세 바퀴 돌아 나오던 예전 화면. 주소에 ?lift=0 · ?lift=1.
+ * 개봉 화면의 종이 말림(2단계)을 그대로 쓰므로 2단계를 끄면 같이 꺼진다
+ */
+const FX_LIFT = true;
+let lift: boolean | null = null;
+export const liftOn = () => (lift ??= asked('lift', FX_LIFT)) && deskOn();
 export const flipOn = () => (flip ??= asked('flip', FX_FLIP));
 export const deskOn = () => (desk ??= asked('desk', FX_DESK));
 /** 이 판의 카운터 바닥. 예전 화면이면 없다 */

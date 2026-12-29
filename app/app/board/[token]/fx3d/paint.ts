@@ -277,9 +277,10 @@ function wrap(g: CanvasRenderingContext2D, text: string, max: number) {
  * 3D 에서 표를 말아 올리려면 그림이 텍스처여야 한다. DOM 을 찍을 수는 없으므로 같은 규칙으로 다시 그린다.
  * 치수는 카운터 화면의 큰 카드(가로 560px) 기준 — 바꿀 때는 Ticket.tsx · board.css(.peel .cover) 와 같이.
  */
-export function ticketCanvas(art: Art, t: TicketInfo, im: TicketImgs) {
+/** tile 을 주면 고르기 칸(Ticket size='tile')의 겉면 — 값은 화면에 보이는 칸의 폭(px). 칸에서 들려 올라오는 첫머리에만 쓴다 */
+export function ticketCanvas(art: Art, t: TicketInfo, im: TicketImgs, tile = 0) {
   const ratio = art.photo?.ratio ?? 2;
-  const W = 1280, H = Math.round(W / ratio), k = W / 560;
+  const W = tile ? 640 : 1280, H = Math.round(W / ratio), k = W / 560;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d')!;
 
@@ -290,6 +291,12 @@ export function ticketCanvas(art: Art, t: TicketInfo, im: TicketImgs) {
     const P = (n: number) => n * (640 / 560) * k;
     const cx = (art.photo.perf >= 1 ? 1 : art.photo.perf) * W / 2;
     g.fillStyle = art.numc; g.textAlign = 'center'; g.textBaseline = 'middle';
+    if (tile) {
+      // Ticket.tsx PhotoTicket 의 칸 번호 — 폭 138 기준 78/560 + 3px
+      g.font = '700 ' + (78 * 138 / 560 + 3) * W / tile + 'px ' + art.numFont; spacing(g, '-0.02em');
+      g.fillText(String(t.no), cx, H / 2); spacing(g, '0px');
+      return c;
+    }
     g.font = '700 ' + P(78) + 'px ' + art.numFont; spacing(g, '-0.02em');
     g.fillText(String(t.no), cx, H / 2);
     g.font = '800 ' + P(19) + 'px ' + t.font;
@@ -298,13 +305,14 @@ export function ticketCanvas(art: Art, t: TicketInfo, im: TicketImgs) {
     return c;
   }
 
-  if (art.notch) notchPath(g, W, H); else roundRect(g, 0, 0, W, H, Math.max(1, art.radius * k));
+  const px = tile ? W / tile : k;
+  if (art.notch) notchPath(g, W, H); else roundRect(g, 0, 0, W, H, Math.max(1, art.radius * px));
   g.save(); g.clip();
   g.fillStyle = art.pap; g.fillRect(0, 0, W, H);
   if (art.grain) fibers(g, W, H, art.grain);
   // 보안 잔무늬 띠 — 높이 17% 로 깔아 반복
   if (art.band && im.band) {
-    const th = H * 0.17, tw = th * (im.band.naturalWidth / im.band.naturalHeight || 6);
+    const th = H * (tile ? 0.26 : 0.17), tw = th * (im.band.naturalWidth / im.band.naturalHeight || 6);
     g.globalAlpha = art.band;
     for (let y = 0; y < H; y += th) for (let x = 0; x < W; x += tw) g.drawImage(im.band, x, y, tw, th);
     g.globalAlpha = 1;
@@ -345,6 +353,16 @@ export function ticketCanvas(art: Art, t: TicketInfo, im: TicketImgs) {
   }
   g.restore();
   g.globalAlpha = 1;
+
+  if (tile) {
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = art.numc;
+    g.font = '700 ' + 29 * px + 'px ' + art.numFont; spacing(g, '-0.02em');
+    g.fillText(String(t.no), W * 0.37, H / 2); spacing(g, '0px');
+    g.restore();
+    if (art.notch) notchPath(g, W, H); else roundRect(g, 0, 0, W, H, Math.max(1, art.radius * px));
+    g.strokeStyle = 'rgba(0,0,0,.42)'; g.lineWidth = 2 * px; g.stroke();
+    return c;
+  }
 
   // 손잡이가 미끄러지는 홈
   const gx = 24 * k, gw = 22 * k, gy = H * 0.12, gh = H * 0.76;

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sb, getBoard, draw, type Board, type DrawResult, type Prize } from '@/lib/supabase';
 import Ticket from './Ticket';
+import { primeLift, useLift } from './useLift';
+import { gridCls, gridVars } from './gridLook';
 import ResultView from './ResultView';
 import OpenView from './OpenView';
 import { gradeColor, isFlat } from './grade';
@@ -77,6 +79,8 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
     face: HTMLCanvasElement | null; fd: number; out: boolean;
   } | null>(null);
   const pullTok = useRef(0);
+  // 새 화면 — 고른 표가 칸에서 그대로 들려 올라온다(useLift). 3D 가 준비 안 됐으면 위의 pull 로 간다
+  const { lift, begin: beginLift, shown: liftShown, clear: clearLift } = useLift();
   const [result, setResult] = useState<DrawResult | null>(null);
   const [pin, setPin] = useState('');
   const [pinErr, setPinErr] = useState(false);
@@ -227,10 +231,10 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
 
   /* ---------- 유휴 복귀 ---------- */
   const goAttract = useCallback(() => {
-    pullTok.current++; setPull(null);
+    pullTok.current++; setPull(null); clearLift();
     setStep('attract'); setSel(null); setPass(null); setResult(null);
     setPin(''); setPinErr(false); setMsg(null); setSlide(0);
-  }, []);
+  }, [clearLift]);
 
   useEffect(() => {
     const bump = () => { lastTouch.current = Date.now(); };
@@ -376,14 +380,19 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
   }, []);
 
   // 오픈 화면 진입 시 결과 선취득
+  // 판(board)은 ref 로 읽는다 — 의존성에 넣으면 6초 새로고침이 응답 전에 겹칠 때 첫 결과를 버리고
+  // 같은 표를 한 번 더 뽑는다(「방금 나간 티켓」이 뜨고 손님 상품이 사라진다)
+  const prizesRef = useRef(board?.prizes);
+  useEffect(() => { prizesRef.current = board?.prizes; }, [board]);
   useEffect(() => {
     if (step !== 'open' || pending || sel === null || !pass) return;
     let alive = true;
+    const before = prizesRef.current ?? [];
     (async () => {
       try {
         const r = await draw(pass, sel);
         if (!alive) return;
-        setSnap(board?.prizes ?? []);
+        setSnap(before);
         setPending(r);
         setPass(null);
         refresh();
@@ -391,15 +400,15 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
         const m = String((e as { message?: string })?.message ?? e);
         if (m.includes('TICKET_TAKEN')) {
           setMsg('방금 나간 티켓입니다. 다른 자리를 골라주세요');
-          pullTok.current++; setPull(null);
+          pullTok.current++; setPull(null); clearLift();
           setSel(null); refresh(); setStep('grid');
         } else if (m.includes('PASS_')) {
           setMsg('시간이 지났습니다. 다시 시작해주세요'); goAttract();
-        } else { pullTok.current++; setPull(null); setMsg('표를 열지 못했습니다. 다시 눌러 주세요'); setStep('grid'); }
+        } else { pullTok.current++; setPull(null); clearLift(); setMsg('표를 열지 못했습니다. 다시 눌러 주세요'); setStep('grid'); }
       }
     })();
     return () => { alive = false; };
-  }, [step, pending, sel, pass, board, refresh, goAttract]);
+  }, [step, pending, sel, pass, refresh, goAttract, clearLift]);
 
   // 개봉 화면이 다 열고 등급까지 보여 준 뒤 부른다 — 결과 화면으로
   const opened = useCallback(() => {
@@ -417,6 +426,12 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
   // 초기화면으로 돌아가면 오픈 상태를 비운다
   useEffect(() => { if (step === 'attract') resetOpenState(); }, [step, resetOpenState]);
 
+  // 칸을 고르면 그 표의 겉면을 그려 둔다 — 「열기」를 누르는 순간 바로 들려 올라오게
+  useEffect(() => {
+    if (step !== 'grid' || sel === null || !cfg) return;
+    primeLift(themeOf(cfg.theme).art, { no: sel, title: cfg.title, store: storeOf(cfg), font: fontOf(cfg.font).stack });
+  }, [step, sel, cfg]);
+
   /**
    * 고른 티켓이 판에서 튀어나오며 돌아 나온다.
    *
@@ -429,6 +444,7 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
    */
   const pullOut = useCallback(() => {
     if (sel === null || !cfg) return;
+    if (beginLift(sel)) { setMsg(null); resetOpenState(); setStep('open'); return; }
     const tile = document.querySelector<HTMLElement>(`.tk2[data-pos="${sel}"]`);
     if (!tile) { resetOpenState(); setMsg(null); setStep('open'); return; }
 
@@ -462,14 +478,15 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
     setTimeout(() => { if (pullTok.current === tok) { resetOpenState(); setStep('open'); } }, PULL_MS);
     // 3D 가 끝내 안 뜨면 카드를 걷는다(평면 판으로 내려가면 그쪽이 바로 걷는다)
     setTimeout(() => { if (pullTok.current === tok) setPull(null); }, PULL_MS + 6000);
-  }, [sel, cfg, resetOpenState]);
+  }, [sel, cfg, resetOpenState, beginLift]);
 
   // 개봉 화면의 3D 표가 처음 그려졌다 — 돌아 나온 카드를 겹쳐 걷는다(3D 는 그동안 카드 자리에서 기다린다)
   const shown = useCallback(() => {
     const tok = pullTok.current;
+    liftShown();
     setPull((p) => (p && !p.out ? { ...p, out: true } : p));
     setTimeout(() => { if (pullTok.current === tok) setPull(null); }, 160);
-  }, []);
+  }, [liftShown]);
 
   // 화면이 바뀐 것도 활동으로 친다. 이게 없으면 진입하자마자 유휴 타이머에 걸릴 수 있다
   useEffect(() => { lastTouch.current = Date.now(); }, [step]);
@@ -685,14 +702,17 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
         </div>
       )}
 
-      {step === 'grid' && board && (
-        <div className={`page ${pull ? 'pulling' : ''}`}>
+      {(step === 'grid' || (step === 'open' && lift)) && board && (
+        <div className={`page ${pull ? 'pulling' : ''} ${lift ? 'under' : ''}`} style={lift?.box} aria-hidden={!!lift}>
           <h2 className="ttl">
             티켓을 선택하세요
             <small>{fin?.hidden ? finHint : '구멍이 뚫린 칸은 이미 나간 티켓입니다'}</small>
           </h2>
-          <div className="tgrid">
-            {board.board.map((s) => s.grade ? (
+          <div className={`tgrid ${gridCls(art, themeOf(cfg.theme).dark)}`} style={gridVars(art)}>
+            {board.board.map((s) => lift?.gone && s.pos === lift.no ? (
+              // 표가 빠져나간 자리 — 결과가 먼저 와도 등급은 보이지 않는다
+              <div key={s.pos} className="tk2 gone" />
+            ) : s.grade && s.pos !== lift?.no ? (
               <div key={s.pos} className="tk2 used">
                 <Ticket art={art} size="tile" used num={s.grade} gradeColor={gradeColor(s.grade)} />
               </div>
@@ -726,6 +746,7 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
                   autoOpenSeconds={quick ? QUICK.autoOpen : cfg.autoOpenSeconds ?? DEF.autoOpen}
                   lastOneLabel={cfg.lastOneLabel ?? '피날레 보너스'}
                   from={pull?.from ?? null} onShown={shown}
+                  tile={lift?.from ?? null} onLanded={clearLift}
                   hint={quick ? '직접 열어 보세요' : undefined}
                   onOpened={opened} />
       )}

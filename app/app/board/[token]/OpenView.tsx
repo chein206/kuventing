@@ -7,6 +7,7 @@ import { deskOn, flipOn, gripOf, slipOf } from '@/lib/fxSwitch';
 import * as sfx from '@/lib/sfx';
 import Ticket from './Ticket';
 import { gradeColor, isFlat, tierOf } from './grade';
+import type { LiftFrom } from './useLift';
 import type { OpenFrame, OpenScene } from './fx3d/open3d';
 
 /**
@@ -39,6 +40,9 @@ type Props = {
   from?: { x: number; y: number; w: number } | null;
   /** 표가 화면에 처음 그려진 뒤 — 돌아 나온 카드를 걷는다 */
   onShown?: () => void;
+  /** 고른 칸의 자리 — 있으면 표가 그 칸에서 들려 올라온다(useLift). 다 앉으면 onLanded */
+  tile?: LiftFrom | null;
+  onLanded?: () => void;
   /** 표 위 빈자리에 희미하게 깜빡이는 안내 — 홈페이지 빠른 열기에서만(「직접 열어 보세요」). 잡거나 열기 시작하면 사라진다 */
   hint?: string;
 };
@@ -70,7 +74,7 @@ const curve = (f: number) => { const u = Math.min(1, Math.max(0, f / F_END)); re
 const uncurve = (p: number) => F_END * (1.5 - Math.sqrt(Math.max(0, 2.25 - 2 * p)));
 
 function Open3D({
-  sel, pending, art, dark, title, store, font, autoOpenSeconds, lastOneLabel, onOpened, fallback, from, onShown, hint,
+  sel, pending, art, dark, title, store, font, autoOpenSeconds, lastOneLabel, onOpened, fallback, from, onShown, tile, onLanded, hint,
 }: Props & { fallback: () => void }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const slotRef = useRef<HTMLDivElement>(null);
@@ -102,6 +106,11 @@ function Open3D({
   const fromRef = useRef(from ?? null);
   const shownRef = useRef(onShown);
   useEffect(() => { shownRef.current = onShown; }, [onShown]);
+  // 들려 올라오는 동안은 못 연다 — 버튼 · 제목도 표가 앉을 무렵 나타난다
+  const [tile0] = useState(tile ?? null);
+  const [landed, setLanded] = useState(!tile0);
+  const landedRef = useRef(onLanded);
+  useEffect(() => { landedRef.current = onLanded; }, [onLanded]);
   useEffect(() => { lastAct.current = Date.now(); }, []);
 
   // 매 프레임 3D 가 부른다 — 손잡이 · 화살표 · 어둠 · 버튼을 리액트 상태를 거치지 않고 옮긴다
@@ -109,12 +118,12 @@ function Open3D({
     const kn = knobRef.current, ar = arrowsRef.current, vg = vigRef.current, bt = btnsRef.current;
     if (kn) {
       kn.style.transform = `translate(${f.x + 8}px,${f.y}px) translateY(-50%)`;
-      kn.style.opacity = f.done ? '0' : '1';
+      kn.style.opacity = f.done || f.fly ? '0' : '1';
     }
     if (ar) {
       // 손잡이 판은 손잡이 오른쪽, 종이 판은 표 끝 바로 옆에서 흘러간다
       ar.style.transform = `translate(${f.x + (grip === 'paper' ? 30 : 104)}px,${f.y}px) translateY(-50%)`;
-      ar.style.opacity = !f.done && !autoRef.current && f.p < 0.75 && f.k < 0.3 ? '1' : '0';
+      ar.style.opacity = !f.done && !f.fly && !autoRef.current && f.p < 0.75 && f.k < 0.3 ? '1' : '0';
     }
     if (vg) {
       vg.style.opacity = f.k.toFixed(3);
@@ -145,6 +154,8 @@ function Open3D({
           ticket: { no: sel, title, store, font },
           from: fromRef.current,
           shown: () => { if (alive) shownRef.current?.(); },
+          tile: tile0,
+          landed: () => { if (alive) { setLanded(true); landedRef.current?.(); } },
           frame: paint,
           finale: () => {
             if (!alive) return;
@@ -171,7 +182,7 @@ function Open3D({
       sfx.grindStop();
       sfx.tensionStop();
     };
-  }, [sel, art, dark, title, store, font, paint, fallback]);
+  }, [sel, art, dark, title, store, font, paint, fallback, tile0]);
 
   // 결과가 오면 바닥에 등급 쪽지를 깐다 — 그때부터 밀 수 있다
   useEffect(() => {
@@ -192,17 +203,17 @@ function Open3D({
     sc.autoOpen(slow);
   }, []);
 
+  const canPush = ready && landed && !!pending && !auto && !done;
+
   // 열다 말고 가 버리면 저절로 연다 — 마지막으로 만진 때부터 센다
   useEffect(() => {
-    if (!ready || !pending || auto || done) return;
+    if (!canPush) return;
     const iv = setInterval(() => {
       if (drag.current) { lastAct.current = Date.now(); return; }
       if (Date.now() - lastAct.current > autoOpenSeconds * 1000) start(true);
     }, 500);
     return () => clearInterval(iv);
-  }, [ready, pending, auto, done, autoOpenSeconds, start]);
-
-  const canPush = ready && !!pending && !auto && !done;
+  }, [canPush, autoOpenSeconds, start]);
 
   useEffect(() => {
     if (!hint || !canPush || held || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -250,7 +261,7 @@ function Open3D({
   const hands = { onPointerDown: onDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp };
 
   return (
-    <div className="page op3wrap" ref={wrapRef}>
+    <div className={tile0 ? 'page op3wrap lift' : 'page op3wrap'} ref={wrapRef}>
       <h2 className="ttl">
         {sel}번 티켓
         <small>
@@ -354,7 +365,7 @@ const KNOB = 62;
 const DRAG_RATIO = 0.85;   // 손잡이가 손가락을 따라오는 비율. 낮을수록 무겁다
 const THRESHOLD = 0.65;    // 카드 폭 대비 이만큼 밀면 열린다
 
-function Open2D({ sel, pending, art, title, store, autoOpenSeconds, onOpened, onShown }: Props) {
+function Open2D({ sel, pending, art, title, store, autoOpenSeconds, onOpened, onShown, onLanded }: Props) {
   const [px, setPx] = useState(0);          // 손잡이 위치(px)
   const [grip, setGrip] = useState(false);  // 손잡이를 잡고 있는 중 = 카드가 떨린다
   const [revealing, setRevealing] = useState(false);
@@ -388,7 +399,7 @@ function Open2D({ sel, pending, art, title, store, autoOpenSeconds, onOpened, on
 
   useEffect(() => () => sfx.grindStop(), []);
   // 평면 판은 바로 그려진다 — 돌아 나온 카드를 걷는다
-  useEffect(() => { onShown?.(); }, [onShown]);
+  useEffect(() => { onShown?.(); onLanded?.(); }, [onShown, onLanded]);
 
   return (
     <div className="page">

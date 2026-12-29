@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import type { Art, Photo } from '@/lib/boardArt';
 
 /**
@@ -37,7 +37,9 @@ type Props = {
   className?: string;
 };
 
-export default function Ticket({
+/** 같은 칸은 다시 그리지 않는다 — 50칸 판이 뽑는 도중(표가 날아오는 동안) 새로 그려지며 멈칫하지 않게 */
+export default memo(Ticket);
+function Ticket({
   art, size = 'tile', num = '', used = false, sel = false, gradeColor, sub, className,
 }: Props) {
   // 나간 칸은 종이색을 갈아치우지 않고 **반투명하게 눌러 덮는다**.
