@@ -12,7 +12,7 @@ import {
   SRGBColorSpace, type Texture, Vector3,
 } from 'three';
 import {
-  c01, Confetti, eOutBack, eOutCubic, FOV, getGl, type Gl, loadImg, makeBokeh, makeRays, type Runner, TIER,
+  c01, Confetti, eOutBack, eOutCubic, FOV, getGl, type Gl, loadImg, makeBokeh, makeRays, type Runner, sstep, TIER,
   type TierDef,
 } from './core';
 import { cardBackCanvas, coinCanvas, printCanvas, shadowCanvas, type SlipInfo } from './paint';
@@ -79,7 +79,7 @@ class Stage implements Runner {
   private warming: Promise<unknown> | null = null;
   private opts: PlayOpts | null = null;
   private T: TierDef = TIER.A;
-  private t0 = 0; private token = 0;
+  private t0 = 0; private token = 0; private nextM = 0;
   private cardAt = new Vector3(); private coinAt = new Vector3(); private cardSize = 440; private coinK = 1;
   private revealed = false; private cued = false; private shake = 0; private punch = 0;
   private rayK = 1; private bokK = 1;
@@ -248,7 +248,7 @@ class Stage implements Runner {
     const K = this.kit, T = this.T;
     const lt = t - this.t0;
     // 처음 몇 초는 글자 층이 자리 잡는 중일 수 있다(글꼴 · QR) — 자리를 계속 다시 잰다
-    if (lt < 2.5) this.measure();
+    if (lt < 2.5 && t >= this.nextM) { this.nextM = t + .1; this.measure(); }
     this.rays.u.uTime.value = t; this.rays2.u.uTime.value = t;
     this.bok.u.uTime.value = t; this.bok.u.uScale.value = this.gl.uScale;
     this.conf.update(dt, t);
@@ -261,7 +261,9 @@ class Stage implements Runner {
     // 쪽지가 멀리서 돌며 날아오고, 도착 직전에 뒤집혀 앞면(상품)이 나온다
     const k = c01(lt / 1.25), c = K.card, settle = Math.max(0, lt - 1.25);
     c.position.set(this.cardAt.x, this.cardAt.y - 100 * (1 - eOutCubic(k)), -1300 * (1 - eOutCubic(k)));
-    c.rotation.y = Math.pow(1 - k, 1.3) * Math.PI * 3 + (k >= 1 ? Math.sin(settle * 1.1) * .075 : 0);
+    // 뒷면인 채로 날아와 딱 한 번 뒤집힌다. 여러 바퀴 돌리면 0.3초쯤 상품이 먼저 비친다.
+    // 앞면이 돌아오는 때는 0.94초 그대로 — 팡파레(CUE)를 그 박자에 맞춰 두었다
+    c.rotation.y = Math.PI * (1 - sstep(.5, 1, k)) + .6 * (1 - k) * (1 - k) + (k >= 1 ? Math.sin(settle * 1.1) * .075 : 0);
     c.rotation.x = -(1 - eOutCubic(k)) + (k >= 1 ? Math.sin(settle * .9) * .045 : 0);
     if (k >= 1) c.position.y += Math.sin(settle * 1.3) * 7;
     c.scale.setScalar(.5 + .5 * eOutBack(k));

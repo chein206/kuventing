@@ -72,16 +72,20 @@ export function slipCanvas(grade: string, info: SlipInfo, revealed: boolean, rat
   const ink = (a: number) => 'rgba(' + p.ink + ',' + a + ')';
 
   g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-  const fit = (text: string, font: string, max: number) => {
-    // 매장 이름이 길면 줄여서 칸 안에 넣는다
-    let px = parseInt(font, 10);
-    const rest = font.replace(/^\d+px/, '');
-    do { g.font = font.replace(/\d+px/, px + 'px'); px -= 2; } while (g.measureText(text).width > max && px > 16);
-    return rest;
+  /**
+   * 매장 이름이 길면 줄여서 칸 안에 넣는다 — 한 번만 재서 비율로 줄인다.
+   * 큰 글자부터 2px 씩 줄이며 재면 한글은 크기마다 새로 그려져 태블릿에서 화면이 몇 초 굳는다.
+   * px 는 위아래 칸에서 정한 상한: 매장 이름은 LUCKY(밑줄 320)와 가로줄(456) 사이에 들어가야 한다
+   */
+  const fit = (text: string, weight: number, px: number, max: number) => {
+    const set = (n: number) => { g.font = weight + ' ' + n + 'px ' + KO; };
+    set(px);
+    const w = g.measureText(text).width;
+    if (w > max) set(Math.max(16, Math.floor(px * max / w)));
   };
-  g.fillStyle = ink(0.6); fit('남은 한 장까지 · ' + info.title, '700 34px ' + KO, 640);
+  g.fillStyle = ink(0.6); fit('남은 한 장까지 · ' + info.title, 700, 44, 640);
   g.fillText('남은 한 장까지 · ' + info.title, 112, 178);
-  g.fillStyle = ink(0.7); fit(info.store, '600 36px ' + KO, 640); g.fillText(info.store, 112, 408);
+  g.fillStyle = ink(0.7); fit(info.store, 600, 60, 640); g.fillText(info.store, 112, 414);
   if (info.no !== null) {
     g.fillStyle = ink(0.82); g.font = '700 58px ' + SERIF; g.fillText('NO. ' + info.no, 112, 556);
   }
@@ -164,6 +168,9 @@ export function primeSlips(ratio: number, grades: string[], info: SlipInfo) {
   const words = info.store + '|' + info.title + '|' + (info.paper?.from ?? '');
   const jobs = [
     () => slipPaper(H, info.paper),
+    // 결과 카드 뒷면은 표 비율과 상관없이 늘 같은 크기의 쪽지를 쓴다 — 그 바탕도 미리
+    () => slipPaper(SLIP_H, info.paper),
+    () => cardGround(true), () => cardGround(false),
     () => { if (!primed.has(words)) { slipCanvas('A', info, false, ratio); primed.add(words); } },
     ...grades.map((gr) => () => letterHeight(gr, ratio)),
   ];
@@ -359,11 +366,11 @@ export function ticketCanvas(art: Art, t: TicketInfo, im: TicketImgs) {
   return c;
 }
 
-/**
- * 쪽지를 정사각 카드 뒷면에 얹는다 — 판 위에 쪽지 한 장.
- * 어두운 판은 짙은 바탕, 밝은 판은 크림 바탕 — 밝은 판에서 검은 네모가 날아오면 혼자 무겁다
- */
-export function cardBackCanvas(grade: string, info: SlipInfo, dark = true) {
+const grounds = new Map<boolean, HTMLCanvasElement>();
+/** 카드 뒷면 바탕 — 점 7,000개가 무거워 어두운 판 · 밝은 판 하나씩만 그려 두고 베껴 쓴다 */
+function cardGround(dark: boolean) {
+  const hit = grounds.get(dark);
+  if (hit) return hit;
   const S = 1024, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d')!;
   const bg = g.createRadialGradient(S / 2, S / 2, 40, S / 2, S / 2, S * 0.75);
@@ -374,6 +381,17 @@ export function cardBackCanvas(grade: string, info: SlipInfo, dark = true) {
     g.fillRect(Math.random() * S, Math.random() * S, 2, 2);
   }
   g.strokeStyle = dark ? 'rgba(201,162,75,.55)' : 'rgba(156,114,38,.6)'; g.lineWidth = 4; g.strokeRect(26, 26, S - 52, S - 52);
+  grounds.set(dark, c);
+  return c;
+}
+/**
+ * 쪽지를 정사각 카드 뒷면에 얹는다 — 판 위에 쪽지 한 장.
+ * 어두운 판은 짙은 바탕, 밝은 판은 크림 바탕 — 밝은 판에서 검은 네모가 날아오면 혼자 무겁다
+ */
+export function cardBackCanvas(grade: string, info: SlipInfo, dark = true) {
+  const S = 1024, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  g.drawImage(cardGround(dark), 0, 0);
   contain(g, slipCanvas(grade, info, true), 56, 56, S - 112, S - 112);
   return c;
 }

@@ -358,6 +358,14 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
       .catch(() => {});
   }, [step, pending, cfg, board]);
 
+  // 속도 재기 — 주소에 ?perf=1 이 있을 때만 (fx3d/perf.ts)
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get('perf') !== '1') return;
+    let off: (() => void) | null = null, alive = true;
+    import('./fx3d/perf').then((m) => { if (alive) off = m.startPerf(() => stepRef.current); }).catch(() => {});
+    return () => { alive = false; off?.(); };
+  }, []);
+
   // 오픈 화면 진입 시 결과 선취득
   useEffect(() => {
     if (step !== 'open' || pending || sel === null || !pass) return;

@@ -193,6 +193,8 @@ const FLOOR_FS = `
 /** 찢기는 선에서 튀는 불티 — 갓 튄 것은 흰빛, 식으면서 노랑 → 주황 → 빨강. 꼬리(선)로 궤적을 남긴다 */
 class Sparks {
   private i = 0;
+  /** 살아 있는 불꽃이 없다 — 버퍼를 다시 올리지 않는다 */
+  private quiet = false;
   private p: Float32Array; private v: Float32Array; private life: Float32Array; private max: Float32Array;
   private pa: BufferAttribute; private ca: BufferAttribute; private la: BufferAttribute; private lc: BufferAttribute;
   u = { uScale: { value: 1 } };
@@ -226,14 +228,18 @@ class Sparks {
     this.p[j] = x; this.p[j + 1] = y; this.p[j + 2] = z;
     this.v[j] = vx; this.v[j + 1] = vy; this.v[j + 2] = vz;
     this.life[i] = this.max[i] = life;
+    this.quiet = false;
   }
-  clear() { this.life.fill(0); this.update(0, 1); }
+  clear() { this.life.fill(0); this.quiet = false; this.update(0, 1); }
   update(dt: number, s: number) {
+    if (this.quiet) return;
+    let alive = 0;
     const P = this.pa.array as Float32Array, C = this.ca.array as Float32Array;
     const L = this.la.array as Float32Array, LC = this.lc.array as Float32Array;
     for (let i = 0; i < this.N; i++) {
       const j = i * 3, l = i * 6;
       if (this.life[i] <= 0) { C[j] = C[j + 1] = C[j + 2] = 0; LC.fill(0, l, l + 6); continue; }
+      alive++;
       this.life[i] -= dt;
       this.v[j + 1] -= 1000 * s * dt;
       const d = Math.exp(-0.9 * dt); this.v[j] *= d; this.v[j + 1] *= d; this.v[j + 2] *= d;
@@ -247,6 +253,7 @@ class Sparks {
       LC[l] = r; LC[l + 1] = g; LC[l + 2] = b; LC[l + 3] = r * .12; LC[l + 4] = g * .12; LC[l + 5] = b * .12;
     }
     this.pa.needsUpdate = this.ca.needsUpdate = this.la.needsUpdate = this.lc.needsUpdate = true;
+    if (!alive) this.quiet = true;
   }
 }
 
@@ -276,7 +283,7 @@ class OpenScene implements Runner {
   private warming: Promise<unknown> | null = null;
   private opts: OpenOpts | null = null;
   private T: TierDef = TIER.A;
-  private token = 0;
+  private token = 0; private nextM = 0;
   private live = false;
   /** 바닥(결과)이 준비됐다 — 그전에는 손잡이를 못 민다 */
   ready = false;
@@ -519,7 +526,8 @@ class OpenScene implements Runner {
     const T = this.T, TW = this.TW, TH = this.TH, s = this.s;
     const lt = t - this.t0;
     // 처음 몇 초는 글자 층이 자리 잡는 중일 수 있다(글꼴) — 자리를 계속 다시 잰다
-    if (lt < 2.5) this.measure();
+    // 프레임마다 재면 배치 계산이 매번 다시 돈다 — 들어오는 0.3초만 매번, 그 뒤로는 0.1초마다
+    if (lt < .3 || (lt < 2.5 && t >= this.nextM)) { this.nextM = t + .1; this.measure(); }
     // 둘째 프레임 — 첫 그림이 화면에 올라왔다. 돌아 나온 카드를 걷어도 된다
     if (++this.shownN === 2) o.shown?.();
     // 들어오는 동작은 프레임마다 쌓은 시간으로 간다 — 태블릿에서 한 프레임이 길게 멈춰도 표가 건너뛰지 않고 이어서 간다

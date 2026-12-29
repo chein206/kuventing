@@ -14,9 +14,9 @@
  */
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, DynamicDrawUsage,
-  EquirectangularReflectionMapping, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera,
+  EquirectangularReflectionMapping, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, type Object3D, PerspectiveCamera,
   PlaneGeometry, PMREMGenerator, Points, Quaternion, type Scene, ShaderMaterial, SRGBColorSpace,
-  type Texture, Vector3, WebGLRenderer,
+  type Texture, Vector3, Vector4, WebGLRenderer,
 } from 'three';
 import { envCanvas } from './paint';
 import type { Tier } from '../grade';
@@ -153,6 +153,8 @@ export class Confetti {
   foil: InstancedMesh; paper: InstancedMesh; P: Piece[] = [];
   m4 = new Matrix4(); tq = new Quaternion(); ts = new Vector3(); tmp = new Vector3();
   zero = new Matrix4().makeScale(0, 0, 0);
+  /** 날리는 색종이가 없다 — 자리를 다시 올리지 않는다 */
+  private quiet = false;
   rainTarget = 0; W = 800; H = 1280; D = 2400;
   constructor(scene: Scene, N: number) {
     const geo = new PlaneGeometry(1, 1);
@@ -171,6 +173,7 @@ export class Confetti {
       ax: new Vector3(1, 0, 0), w: 0, sx: 1, sy: 1, mode: 0, f: 1, ph: 0, kind: 0, idx: 0 });
   }
   setTier(T: TierDef) {
+    this.quiet = false;
     let fi = 0, pi = 0; const c = new Color();
     for (const P of this.P) {
       P.kind = Math.random() < T.foilRatio ? 0 : 1;
@@ -186,6 +189,7 @@ export class Confetti {
     this.rainTarget = 0;
   }
   look(P: Piece) {
+    this.quiet = false;
     P.sx = rnd(9, 15); P.sy = rnd(15, 27);
     P.ax.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize();
     P.w = rnd(4, 12); P.f = rnd(1.1, 3.2); P.ph = rnd(0, 6.28);
@@ -225,14 +229,16 @@ export class Confetti {
       k++;
     }
   }
-  parkAll() { for (const P of this.P) P.mode = 0; this.rainTarget = 0; }
+  parkAll() { for (const P of this.P) P.mode = 0; this.rainTarget = 0; this.quiet = false; }
   update(dt: number, t: number) {
-    let raining = 0;
+    if (this.quiet) return;
+    let raining = 0, alive = 0;
     for (const P of this.P) if (P.mode === 1) raining++;
     const floor = -this.H * .64;
     for (const P of this.P) {
       const mesh = P.kind === 0 ? this.foil : this.paper;
       if (P.mode === 0) { mesh.setMatrixAt(P.idx, this.zero); continue; }
+      alive++;
       P.v.y -= 540 * dt;
       P.v.multiplyScalar(Math.exp(-1.6 * dt));
       P.v.x += Math.sin(t * P.f + P.ph) * 170 * dt;
@@ -248,6 +254,7 @@ export class Confetti {
       mesh.setMatrixAt(P.idx, this.m4);
     }
     this.foil.instanceMatrix.needsUpdate = true; this.paper.instanceMatrix.needsUpdate = true;
+    if (!alive) this.quiet = true;
   }
 }
 
@@ -279,6 +286,8 @@ export class Gl {
   private cur: Runner | null = null;
   private raf = 0; private last = 0; private frames = 0; private slow = 0;
   private sized = 0; private idle = 0;
+  /** 속도 재기(?perf=1)가 끼워 둔다 — 그린 직후 부른다 */
+  probe: (() => void) | null = null;
 
   constructor() {
     this.canvas.className = 'fx3d';
@@ -383,9 +392,53 @@ export class Gl {
     clearTimeout(this.idle);
     this.detach();
   }
-  /** 셰이더를 미리 굽는다(병렬 컴파일 확장이 있으면 화면을 멈추지 않는다) */
-  compile(scene: Scene, cam: PerspectiveCamera) {
-    return this.r.compileAsync(scene, cam).catch(() => {});
+  /**
+   * 셰이더를 미리 굽고, 물체마다 한 번씩 몰래 그려 본다.
+   * 굽기만 해서는 모자라다 — 그래픽 드라이버는 처음 그리는 순간에 나머지 준비를 하고, 화면은 그동안 멈춘다.
+   * 캔버스를 화면에 붙이기 전, 2px 자리에 하나씩 그리고 GPU 가 끝낼 때까지 기다렸다 다음 것을 그린다
+   */
+  async compile(scene: Scene, cam: PerspectiveCamera) {
+    try {
+      // 렌더러를 막 만들었으면 주변 굽기(PMREM)가 아직 밀려 있다 — 그 줄에 서서 기다리면 화면이 굳는다
+      await this.settled();
+      await this.r.compileAsync(scene, cam);
+      await this.settled();
+      const all: Object3D[] = [];
+      scene.traverse((o) => { if ('material' in o) all.push(o); });
+      for (const o of all) {
+        await new Promise((ok) => setTimeout(ok, 0));
+        // 캔버스가 화면에 붙었으면 그만둔다 — 보이는 그림을 건드리면 안 된다
+        if (!this.ok || this.host || this.cur) return;
+        this.touch(scene, cam, o);
+        await this.settled();
+      }
+    } catch { /* 미리 못 구워도 첫 그림에서 굽는다 */ }
+  }
+  /** 물체 하나만 켜고 2px 자리에 그린다. 켜고 끈 것은 그 자리에서 되돌린다 */
+  private touch(scene: Scene, cam: PerspectiveCamera, only: Object3D) {
+    const was: [Object3D, boolean, boolean][] = [];
+    scene.traverse((o) => {
+      was.push([o, o.visible, o.frustumCulled]);
+      o.visible = !('material' in o) || o === only; o.frustumCulled = false;
+    });
+    const vp = this.r.getViewport(new Vector4());
+    this.r.setViewport(0, 0, 2, 2);
+    try { this.r.render(scene, cam); } finally {
+      this.r.setViewport(vp);
+      for (const [o, v, f] of was) { o.visible = v; o.frustumCulled = f; }
+    }
+  }
+  /** GPU 가 앞에 시킨 일을 끝낼 때까지 — 화면을 멈추지 않고 기다린다(길어야 3초) */
+  private async settled() {
+    const c = this.r.getContext() as WebGL2RenderingContext;
+    const f = c.fenceSync(c.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!f) return;
+    c.flush();
+    for (let i = 0; i < 180; i++) {
+      await new Promise((ok) => setTimeout(ok, 16));
+      if (c.getSyncParameter(f, c.SYNC_STATUS) === c.SIGNALED) break;
+    }
+    c.deleteSync(f);
   }
 
   private tick = (now: number) => {
@@ -395,6 +448,7 @@ export class Gl {
     this.quality(dt);
     x.update(dt, now / 1000);
     this.r.render(x.scene, x.cam);
+    this.probe?.();
   };
 
   /** 처음 1.5초 프레임 시간을 재서 느리면 가벼워진다 */
