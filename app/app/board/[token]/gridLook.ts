@@ -46,3 +46,44 @@ export function useFitCols(n: number) {
     return () => ro.disconnect();
   }, [n]);
 }
+
+/**
+ * 상품 목록 한 줄 카드 수 — 스크롤 없이 들어가면서 사진 비율이 3:2 에 가장 가까운 수.
+ * n 등급 수 · last 피날레 카드가 있나 · minH 카드 최소 높이. 다 안 들어가면 0
+ */
+export function cardsFor(n: number, last: boolean, w: number, h: number, gap: number, minH: number) {
+  const all = n + (last ? 1 : 0);
+  let best = 0, off = Infinity;
+  for (let c = 2; c <= Math.max(2, all); c++) {
+    const rows = Math.ceil(all / c), cw = (w - (c - 1) * gap) / c, ch = (h - (rows - 1) * gap) / rows;
+    if (ch < minH || cw < 180) continue;
+    const d = Math.abs(Math.log(cw / ch / 1.5));
+    if (d < off) { off = d; best = c; }
+  }
+  return best;
+}
+
+/** 상품 목록에 다는 ref — 세로 화면은 두 칸이 다 들어가면(또는 폰이면) board.css 그대로 둔다 */
+export function useFitCards(n: number, last: boolean) {
+  return useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    const fit = () => {
+      const s = getComputedStyle(el), w = el.clientWidth, h = el.clientHeight - parseFloat(s.paddingBottom);
+      const gap = parseFloat(s.columnGap) || 0, rows = Math.ceil(n / 2) + (last ? 1 : 0);
+      const fits = rows * 184 + (rows - 1) * gap <= h;
+      if (!n || (w <= h && (fits || window.innerWidth <= 620))) { delete el.dataset.wide; return; }
+      // 184 로 안 되는 낮은 화면은 130 까지 낮춰 본다. 그래도 안 되면 스크롤
+      const roomy = cardsFor(n, last, w, h, gap, 184);
+      const c = roomy || cardsFor(n, last, w, h, gap, 130)
+        || Math.max(2, Math.min(n + (last ? 1 : 0), Math.floor((w + gap) / (200 + gap))));
+      el.style.setProperty('--ph', roomy ? '184px' : '130px');
+      el.dataset.wide = '';
+      el.style.setProperty('--pc', String(c));
+      el.style.setProperty('--pl', String(c - n % c));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [n, last]);
+}

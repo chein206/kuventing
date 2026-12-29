@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sb, getBoard, draw, type Board, type DrawResult, type Prize } from '@/lib/supabase';
 import Ticket from './Ticket';
 import { primeLift, useLift } from './useLift';
-import { gridCls, gridVars, useFitCols } from './gridLook';
+import { gridCls, gridVars, useFitCards, useFitCols } from './gridLook';
 import ResultView from './ResultView';
 import OpenView from './OpenView';
 import { gradeColor, isFlat } from './grade';
@@ -82,6 +82,7 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
   // 새 화면 — 고른 표가 칸에서 그대로 들려 올라온다(useLift). 3D 가 준비 안 됐으면 위의 pull 로 간다
   const { lift, begin: beginLift, shown: liftShown, clear: clearLift } = useLift();
   const gridRef = useFitCols(board?.board.length ?? 0);
+  const cardsRef = useFitCards(board?.prizes.length ?? 0, !!cfg?.lastOneName);
   const [result, setResult] = useState<DrawResult | null>(null);
   const [pin, setPin] = useState('');
   const [pinErr, setPinErr] = useState(false);
@@ -657,7 +658,7 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
                 : finRule ?? '무엇이 남았는지 확인하세요'}
             </small>
           </h2>
-          <div className="pgrid">
+          <div ref={cardsRef} className="pgrid">
             {board.prizes.map((p) => (
               <div
                 key={p.grade}

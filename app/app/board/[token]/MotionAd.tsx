@@ -142,26 +142,33 @@ export const scenesDuration = (s: MotionScene[]) => s.reduce((a, b) => a + b.dur
 
 /* ============================================================ */
 
-/** 1 디자인px 이 실제 몇 px 인지. 원본은 1080 폭 기준이다 */
+/**
+ * 1 디자인px 이 실제 몇 px 인지. 원본은 1080 폭 기준이다.
+ * 가로 화면은 무대가 넓고 낮다 — 폭만 보면 글자가 무대보다 커진다. 높이 640 디자인px 은 늘 들어가게 한다
+ * (자막 네 줄 묶음이 다 들어가는 높이. 세로 화면은 무대가 훨씬 높아 폭 기준 그대로다. 정지 슬라이드 board.css 도 같은 식)
+ */
 function useUnit() {
   const ref = useRef<HTMLDivElement | null>(null);
-  const [u, setU] = useState(0);
+  const [{ u, h, wide }, setU] = useState({ u: 0, h: 0, wide: false });
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const read = () => setU(el.clientWidth / 1080);
+    const read = () => {
+      const w = el.clientWidth, h = el.clientHeight;
+      setU({ u: Math.min(w / 1080, h / 640), h, wide: h < w * .7 });
+    };
     read();
     const ro = new ResizeObserver(read);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
-  return { ref, u };
+  return { ref, u, h, wide };
 }
 
 export default function MotionAd({ scenes }: { scenes: MotionScene[] }) {
-  const { ref, u } = useUnit();
+  const { ref, u, h, wide } = useUnit();
   const [i, setI] = useState(0);
 
   // 씬을 순서대로 넘긴다. 진행도 계산은 CSS 가 한다
@@ -183,10 +190,12 @@ export default function MotionAd({ scenes }: { scenes: MotionScene[] }) {
   // 글자·간격은 폭에 비례한다 (원본 1080 폭 기준)
   const px = (v: number) => `${v * u}px`;
   // 세로 위치는 비율로 잡는다. 폭 기준으로 환산하면 9:16 이 아닌 무대에서 화면 밖으로 나간다
-  const vh = (v: number) => `${(v / 1920) * 100}%`;
+  const vh = (v: number) => `${(v / 1920) * h}px`;
+  // 자막 위 빈자리 — 그 높이에서 시작하되, 아래가 모자라면 줄어들어 자막이 위로 올라간다(잘리지 않는다)
+  const lead = (top: number) => <div style={{ flex: `0 1 ${vh(top)}` }} />;
 
   return (
-    <div className="mad" ref={ref}>
+    <div className={wide ? 'mad wide' : 'mad'} ref={ref}>
       {/* key 로 씬마다 다시 마운트해야 애니메이션이 처음부터 돈다 */}
       <div
         className="madscene"
@@ -211,11 +220,9 @@ export default function MotionAd({ scenes }: { scenes: MotionScene[] }) {
         <div className="madvig" />
 
         {u > 0 && (s.kind === 'sign' ? (
-          <>
-            <div
-              className="madcap sign"
-              style={{ top: vh(s.top), left: px(96), right: px(96), gap: px(30) }}
-            >
+          <div className="madlay" style={{ padding: `0 ${px(96)} ${vh(110)}` }}>
+            {lead(s.top)}
+            <div className="madcap sign" style={{ gap: px(30) }}>
               <div className="madrule" style={{ height: px(2) }} />
               {/* 긴 매장명(지점까지 붙으면 12자 넘는다)은 두 줄로 밀려 컷을 다 먹는다.
                   글자 수에 따라 크기를 낮춘다 */}
@@ -225,22 +232,19 @@ export default function MotionAd({ scenes }: { scenes: MotionScene[] }) {
               <div className="madbody" style={{ fontSize: px(36) }}>{s.tagline}</div>
             </div>
 
-            <div
-              className="madfoot"
-              style={{ left: px(96), right: px(96), bottom: vh(110), gap: px(22) }}
-            >
+            <div style={{ flex: `1 0 ${px(36)}` }} />
+            <div className="madfoot" style={{ gap: px(22) }}>
               <div className="madhair" />
               <div className="madinfo" style={{ fontSize: px(32) }}>{s.info}</div>
               <div className="madmark" style={{ fontSize: px(22) }}>KUVENTING</div>
             </div>
-          </>
+          </div>
         ) : (
+          <div className="madlay" style={{ padding: `0 ${px(96)} ${px(32)}` }}>
+          {lead(s.top)}
           <div
             className={`madcap ${s.pos[1] === 'r' ? 'right' : ''}`}
-            style={{
-              top: vh(s.top), width: px(888), gap: px(26),
-              ...(s.pos[1] === 'r' ? { right: px(96) } : { left: px(96) }),
-            }}
+            style={{ width: px(888), gap: px(26) }}
           >
             <div className="madkicker" style={{ fontSize: px(30) }}>{s.kicker}</div>
             <div className="madtitle" style={{ fontSize: px(100) }}>{s.title}</div>
@@ -266,6 +270,7 @@ export default function MotionAd({ scenes }: { scenes: MotionScene[] }) {
                 <div style={{ fontSize: px(38) }}>{s.price}</div>
               </div>
             )}
+          </div>
           </div>
         ))}
       </div>

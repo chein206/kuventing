@@ -86,6 +86,13 @@
     rgba(11,11,12,.34) 42%, rgba(11,11,12,0) 58%,
     rgba(11,11,12,0) 78%, rgba(11,11,12,.5) 100%)
 }
+/* 가로 화면 — 자막이 왼쪽(오른쪽) 절반에 위아래로 길게 선다. 그늘도 옆에서 깐다 */
+.mad.wide .madscene[data-pos$="l"] .madlegib{
+  background:linear-gradient(to right,rgba(11,11,12,.86) 0%,rgba(11,11,12,.7) 30%,rgba(11,11,12,0) 68%)
+}
+.mad.wide .madscene[data-pos$="r"] .madlegib{
+  background:linear-gradient(to left,rgba(11,11,12,.86) 0%,rgba(11,11,12,.7) 30%,rgba(11,11,12,0) 68%)
+}
 .mad .madvig{
   position:absolute;inset:0;
   background:radial-gradient(120% 80% at 50% 45%,
@@ -110,14 +117,16 @@
   100%{transform:translateY(0)}
 }
 
+/* 자막 자리 — 위 빈자리(줄어들 수 있다) · 자막 · 사인 컷의 아래 정보 순서로 쌓는다 */
+.mad .madlay{position:absolute;inset:0;display:flex;flex-direction:column}
 .mad .madcap{
-  position:absolute;display:flex;flex-direction:column;
+  position:relative;flex:none;display:flex;flex-direction:column;
   animation:madFade var(--dur) linear both, madRise var(--dur) linear both;
   will-change:transform,opacity
 }
 .mad .madcap.sign{align-items:center;text-align:center}
 /* 접시가 왼쪽에 있는 사진이면 글자를 오른쪽으로 민다 */
-.mad .madcap.right{align-items:flex-end;text-align:right}
+.mad .madcap.right{align-self:flex-end;align-items:flex-end;text-align:right}
 .mad .madcap.right .madprice{flex-direction:row-reverse}
 
 .mad .madkicker{
@@ -167,7 +176,7 @@
   word-break:keep-all
 }
 .mad .madfoot{
-  position:absolute;display:flex;flex-direction:column;align-items:center;
+  position:relative;flex:none;display:flex;flex-direction:column;align-items:center;
   animation:madFade var(--dur) linear both
 }
 .mad .madhair{width:100%;height:1px;background:var(--hair)}
