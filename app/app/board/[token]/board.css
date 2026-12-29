@@ -839,7 +839,7 @@
   gap:clamp(8px,1.1dvh,14px);text-align:center;position:relative;padding:4px 0}
 /* 카드 칸은 남는 높이를 받아 커진다(최대 520). 작은 태블릿에서는 줄어들어 글자를 위아래로 밀어내지 않는다.
    3D 는 이 칸에 들어가는 가장 큰 정사각형으로 카드를 그린다 */
-.bd .res3 .cardslot{flex:1 1 0;min-height:150px;max-height:min(520px,70vw);width:min(520px,70vw)}
+.bd .res3 .cardslot{flex:1 1 0;min-height:150px;max-height:min(520px,70vw);width:min(520px,70vw);touch-action:none}
 .bd .res3 .coinslot{width:120px;height:clamp(78px,8.2dvh,104px);flex:none;margin:-4px 0 -8px}
 /* 3D 가 실제로 출발할 때까지 글자 연출을 세워 둔다 (ResultView 의 go). 단축 속성 animation 이 재생 상태를 되살리므로 !important */
 .bd .res3.hold,.bd .res3.hold *{animation-play-state:paused!important}
@@ -1050,6 +1050,9 @@
 /* 다 열리면 — 버튼 자리에 등급 */
 .bd .cap3{position:absolute;left:-70px;right:-70px;top:50%;transform:translateY(-50%);z-index:3;
   text-align:center;pointer-events:none;animation:sIn .5s ease 1s both}
+/* 쪽지가 뒤집히기 직전에 걷힌다 — 결과 화면으로 넘어가며 툭 사라지지 않게 */
+.bd .cap3.out{animation:sIn .4s ease .7s both,capOut .2s ease 1.68s forwards}
+@keyframes capOut{to{opacity:0}}
 .bd .cap3 b{display:block;font-size:clamp(34px,4.2dvh,46px);font-weight:900;letter-spacing:-.02em;
   text-shadow:0 2px 14px rgba(0,0,0,.9)}
 .bd .cap3 span{display:block;margin-top:10px;font-size:19px;font-weight:700;color:var(--ink);opacity:.86}

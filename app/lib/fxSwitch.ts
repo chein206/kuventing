@@ -32,7 +32,13 @@ const asked = (k: string, base: boolean) => {
   const q = new URLSearchParams(location.search).get(k);
   return q === null ? base : q !== '0';
 };
-let desk: boolean | null = null, dust: boolean | null = null;
+let desk: boolean | null = null, dust: boolean | null = null, flip: boolean | null = null;
+/**
+ * 3D 보강 3단계(쪽지가 그 자리에서 뒤집혀 상품이 된다 · 손으로 기울이기 · 정면 엠블럼) 스위치 —
+ * false 로 바꿔 배포하면 쪽지가 멀리서 날아오던 예전 결과 화면. 주소에 ?flip=0 · ?flip=1 로 그 화면만 바꿔 본다
+ */
+const FX_FLIP = true;
+export const flipOn = () => (flip ??= asked('flip', FX_FLIP));
 export const deskOn = () => (desk ??= asked('desk', FX_DESK));
 /** 이 판의 카운터 바닥. 예전 화면이면 없다 */
 export const deskOf = (a: Art): Desk | null => (deskOn() ? a.desk ?? null : null);

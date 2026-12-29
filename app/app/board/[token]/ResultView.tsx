@@ -1,13 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type PointerEvent as RPE, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as sfx from '@/lib/sfx';
 import qrcode from 'qrcode-generator';
 import type { DrawResult, Prize } from '@/lib/supabase';
 import type { Art } from '@/lib/boardArt';
-import { frameOf, slipOf } from '@/lib/fxSwitch';
 import { Icon } from '@/lib/Icon';
 import { gradeColor, isFlat, tierOf } from './grade';
+import { lookOf } from './fx3d/look';
+import type { Stage } from './fx3d/result3d';
 
 /**
  * 결과 화면.
@@ -35,6 +36,7 @@ export default function ResultView({
   const rootRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const coinRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<Stage | null>(null);
 
   // 피날레 보너스가 나오면 그쪽이 주인공. 등급 상품은 아래에 함께 표시한다
   // 피날레는 등급이 아니다 — 마지막 표를 뽑은 손님에게 그 표의 등급 상품 위에 얹어 주는 보너스.
@@ -42,10 +44,7 @@ export default function ResultView({
   const last = r.isLastOne && !!r.lastOneName;
   const tier = tierOf(r.grade, last);
   const front = last ? lastOneImage : r.image;
-  const mat = art.photo?.mat;
-  const print = art.photo?.print;
-  const paper = slipOf(art);
-  const frame = frameOf(art);
+  const look = useMemo(() => lookOf(r, art, dark, store, title, lastOneImage), [r, art, dark, store, title, lastOneImage]);
   const name = last ? (r.lastOneName as string) : r.name;
 
   // 나중에 쓰는 상품은 쿠폰 QR 을 띄운다. 결과 화면은 뽑은 뒤에만 그려지므로(서버에서 안 그림) location 을 바로 쓴다
@@ -95,19 +94,31 @@ export default function ResultView({
         st = s;
         await s.play({
           host, cardSlot: cardRef.current, coinSlot: coinRef.current,
-          grade: r.grade, tier, front, flat: !!front && isFlat(front), mat, print,
-          slip: { store, title, no: r.position ?? null, paper, frame }, frame, dark,
+          ...look,
           onLost: () => { if (alive) setMode('2d'); },
           onReveal: () => { if (alive) fanfare(); },
         });
         if (!alive) { s.stop(); return; }
+        stageRef.current = s;
         setGo(true);
       } catch {
         if (alive) setMode('2d');
       }
     })();
-    return () => { alive = false; clearTimeout(late); st?.stop(); };
-  }, [mode, r, tier, front, mat, print, paper, frame, store, title, dark, fanfare]);
+    return () => { alive = false; clearTimeout(late); stageRef.current = null; st?.stop(); };
+  }, [mode, look, fanfare]);
+
+  // 카드를 문지르면 손가락 쪽으로 기울고 빛이 흐른다
+  const rub = (e: RPE<HTMLDivElement>) => {
+    const b = e.currentTarget.getBoundingClientRect(), half = Math.min(b.width, b.height) / 2;
+    if (half) stageRef.current?.touch((e.clientX - b.left - b.width / 2) / half, (b.top + b.height / 2 - e.clientY) / half);
+  };
+  const hands = {
+    onPointerDown: (e: RPE<HTMLDivElement>) => { e.currentTarget.setPointerCapture(e.pointerId); rub(e); },
+    onPointerMove: (e: RPE<HTMLDivElement>) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) rub(e); },
+    onPointerUp: () => stageRef.current?.touch(null),
+    onPointerCancel: () => stageRef.current?.touch(null),
+  };
 
   return (
     <div className="page res3wrap" ref={rootRef}>
@@ -116,7 +127,7 @@ export default function ResultView({
 
         {mode === '3d' ? (
           <>
-            <div className="slot cardslot" ref={cardRef} />
+            <div className="slot cardslot" ref={cardRef} {...hands} />
             <div className="slot coinslot" ref={coinRef} />
           </>
         ) : (

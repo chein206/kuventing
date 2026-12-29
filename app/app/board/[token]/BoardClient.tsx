@@ -6,6 +6,7 @@ import Ticket from './Ticket';
 import ResultView from './ResultView';
 import OpenView from './OpenView';
 import { gradeColor, isFlat } from './grade';
+import { lookOf } from './fx3d/look';
 import { Icon } from '@/lib/Icon';
 import MotionAd, { buildScenes, scenesDuration, normPos } from './MotionAd';
 import * as sfx from '@/lib/sfx';
@@ -352,9 +353,15 @@ export default function BoardClient({ token, build, quick }: { token: string; bu
     import('./fx3d/result3d')
       .then((m) => {
         m.getStage()?.warm();
+        if (board) m.getStage()?.prime(board.prizes.map((p) => p.grade));
         sfx.preloadFanfares();
         if (step === 'open' && pending) {
           m.preload(pending.isLastOne && pending.lastOneName ? cfg?.lastOneImage ?? null : pending.image);
+          // 표를 여는 동안 결과 카드를 미리 그려 둔다 — 쪽지가 뒤집히기 직전에 그리면 그 자리에서 굳는다
+          if (cfg) {
+            const th = themeOf(cfg.theme);
+            m.getStage()?.prep(lookOf(pending, th.art, th.dark, storeOf(cfg), cfg.title, cfg.lastOneImage ?? null));
+          }
         }
       })
       .catch(() => {});

@@ -195,3 +195,63 @@ export function coinTex(grade: string): { normal: Texture; tone: Texture } {
   const tone = dataTex({ data: ton, n }); tone.colorSpace = SRGBColorSpace;
   return { normal: dataTex({ data: nor, n }), tone };
 }
+
+/**
+ * 정면 엠블럼(3단계) — 돌지 않고 앞을 보므로 가만히 있어도 금속으로 읽혀야 한다.
+ * 바닥에 가는 햇살무늬를 새겨 살짝만 흔들려도 빛이 돌고, 글자는 크게, 테 안쪽에는 구슬 띠를 두른다
+ */
+const EMB = 256;
+type Emblem = { nor: Uint8Array; ton: Uint8Array };
+const emblems = new Map<string, Emblem>();
+const emptyEmblem = (): Emblem => ({ nor: new Uint8Array(EMB * EMB * 4), ton: new Uint8Array(EMB * EMB * 4) });
+export function emblemTex(grade: string): { normal: Texture; tone: Texture } {
+  let e = emblems.get(grade);
+  if (!e) { e = emptyEmblem(); emblemRows(grade, e, 0, EMB); emblems.set(grade, e); }
+  const tone = dataTex({ data: e.ton, n: EMB }); tone.colorSpace = SRGBColorSpace;
+  return { normal: dataTex({ data: e.nor, n: EMB }), tone };
+}
+/** 상품을 고르는 동안 등급마다 새겨 둔다 — 표를 여는 중에 새기면 그 자리에서 멈칫한다. 몇 줄씩 나눠 틈틈이 */
+let carving: Promise<void> = Promise.resolve();
+export function primeEmblems(grades: string[]) { return (carving = carving.then(() => carve(grades)).catch(() => {})); }
+async function carve(grades: string[]) {
+  await loadBake(grades);
+  for (const g of new Set(grades)) {
+    if (emblems.has(g)) continue;
+    const e = emptyEmblem(), step = 32;
+    for (let y = 0; y < EMB; y += step) {
+      emblemRows(g, e, y, y + step);
+      await new Promise((ok) => setTimeout(ok, 8));
+    }
+    emblems.set(g, e);
+  }
+}
+function emblemRows(grade: string, { nor, ton }: Emblem, y0: number, y1: number) {
+  const { data: s, n: ln } = letter(grade), n = EMB, k = 1.12, up = (e0: number, e1: number, x: number) => {
+    const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t);
+  };
+  for (let y = y0; y < y1; y++) for (let x = 0; x < n; x++) {
+    const px = (x + .5) / n * 2 - 1, py = (y + .5) / n * 2 - 1, r = Math.hypot(px, py) || 1, i = (y * n + x) * 4;
+    const ux = px / r, uy = py / r, a = Math.atan2(py, px);
+    const lx = Math.floor((px / 2 / k + .5) * ln), ly = Math.floor((py / 2 / k + .5) * ln);
+    const li = lx >= 0 && ly >= 0 && lx < ln && ly < ln && r < .74 ? (ly * ln + lx) * 4 : -1;
+    const ink = li < 0 ? 0 : s[li + 2] / 255;
+    // 바닥 — 가운데가 살짝 솟은 접시에 햇살무늬. 가운데는 골이 너무 촘촘해져 무늬를 지운다
+    const ray = Math.sin(a * 44) * .2 * up(.12, .4, r) * (1 - ink);
+    let nx = ux * r * .34 - uy * ray, ny = uy * r * .34 + ux * ray, t = 176 + 18 * Math.sin(a * 44) * up(.12, .4, r);
+    if (li >= 0) {
+      nx = nx * (1 - ink) + (s[li] - 128) / 127; ny = ny * (1 - ink) + (s[li + 1] - 128) / 127;
+      // 글자 둘레는 눌린 그늘 — 바닥과 갈라진다
+      t = t * (1 - .5 * (1 - s[li + 3] / 255)) * (1 - ink) + 255 * ink;
+    }
+    if (r > .75) {
+      const slope = -.8 * up(.045, 0, Math.abs(r - .87)) + .8 * up(.05, 0, Math.abs(r - .975));
+      nx = ux * slope; ny = uy * slope; t = r > .87 ? 255 : 150;
+      // 구슬 띠 — 반지름 .8 에 60알
+      const step = Math.PI * 2 / 60, c = (Math.floor(a / step) + .5) * step, bx = (px - Math.cos(c) * .8) / .036, by = (py - Math.sin(c) * .8) / .036;
+      if (Math.hypot(bx, by) < 1) { nx = bx * .85; ny = by * .85; t = 245; }
+    }
+    const l = Math.hypot(nx, ny); if (l > .95) { nx *= .95 / l; ny *= .95 / l; }
+    nor[i] = 128 + 127 * nx; nor[i + 1] = 128 + 127 * ny; nor[i + 2] = 128 + 127 * Math.sqrt(1 - nx * nx - ny * ny); nor[i + 3] = 255;
+    ton[i] = ton[i + 1] = ton[i + 2] = Math.min(255, t); ton[i + 3] = 255;
+  }
+}

@@ -25,7 +25,8 @@ import { bakedReady, FOIL, letterTex, loadBake, metalTex, PAPER_REPEAT, paperTex
 import { bakedAt, letterAt, letterHeight, metalOf, SLIP_W, slipCanvas, ticketCanvas, type SlipInfo, type TicketInfo } from './paint';
 export { primeSlips } from './paint';
 import type { Art } from '@/lib/boardArt';
-import { bakeOn, deskOf, deskOn, dustOf } from '@/lib/fxSwitch';
+import { bakeOn, deskOf, deskOn, dustOf, flipOn } from '@/lib/fxSwitch';
+import { lend, reclaim } from './flip';
 import { type Curl, CURL_GLSL, curlShape, DeskPlane, Dust } from './desk';
 export { primeDesk } from './desk';
 import { tierOf, type Tier } from '../grade';
@@ -385,6 +386,8 @@ class OpenScene implements Runner {
   private T: TierDef = TIER.A;
   private token = 0; private nextM = 0;
   private live = false;
+  /** 쪽지 · 색종이를 결과 장면에 빌려준 동안(flip.ts) — 돌려받을 때까지 그림을 버리지 않는다 */
+  private out = false;
   /** 바닥(결과)이 준비됐다 — 그전에는 손잡이를 못 민다 */
   ready = false;
   private TW = 0; private TH = 0; private s = 1; private ratio = 2;
@@ -468,6 +471,7 @@ class OpenScene implements Runner {
   async play(o: OpenOpts) {
     if (!this.gl.ok) throw new Error('webgl');
     const my = ++this.token;
+    reclaim();
     this.gl.halt(this); this.release();
     this.opts = o;
     this.ratio = o.art.photo?.ratio ?? 2;
@@ -606,6 +610,7 @@ class OpenScene implements Runner {
     this.token++;
     const host = this.opts?.host;
     this.gl.release(this, this.done);
+    if (this.sent && flipOn()) this.lendSlip();
     // 겉면을 그리는 중(run 전)에 떠나면 release 가 못 떼므로 여기서 뗀다
     if (host && !this.done) this.gl.drop(host);
     this.release();
@@ -614,10 +619,40 @@ class OpenScene implements Runner {
   private release() {
     this.live = false; this.ready = false;
     this.group.visible = false;
-    this.tickU.map.value = this.ph; this.floorU.map.value = this.ph; this.floorU.hmap.value = this.ph; this.bakeU.bmap.value = this.ph;
+    this.tickU.map.value = this.ph;
     this.tex.forEach((t) => t.dispose()); this.tex = [];
+    if (!this.out) this.dropSlip();
+    this.sparks.clear(); this.dust?.clear(); this.plane?.off();
+  }
+  private dropSlip() {
+    this.floorU.map.value = this.ph; this.floorU.hmap.value = this.ph; this.bakeU.bmap.value = this.ph;
     this.floorTex.forEach((t) => t.dispose()); this.floorTex = [];
-    this.sparks.clear(); this.conf.parkAll(); this.dust?.clear(); this.plane?.off();
+    this.conf.parkAll();
+  }
+  /** 다 열린 쪽지를 지금 보이는 자리 그대로 결과 장면에 넘긴다 */
+  private lendSlip() {
+    const f = this.floor, C = this.conf, front = C.front;
+    this.group.updateMatrixWorld(true);
+    const at = f.getWorldPosition(new Vector3()), rx = this.group.rotation.x, k = f.scale.x;
+    this.out = true;
+    C.rainTarget = 0;
+    for (const o of [f, C.foil, C.paper, this.bok.pts]) o.removeFromParent();
+    this.bok.pts.visible = true;
+    f.position.copy(at); f.rotation.set(rx, 0, 0); f.scale.setScalar(k);
+    lend({
+      slip: f, w: this.TW * .985, h: this.TH * .985, tilt: this.bakeU.uTilt.value, time: this.floorU.uTime,
+      ray: this.rays.u.uAmp.value, conf: C, bok: this.bok,
+      give: () => {
+        this.out = false;
+        for (const o of [f, C.foil, C.paper, this.bok.pts]) o.removeFromParent();
+        f.rotation.set(0, 0, 0); f.scale.setScalar(1); f.position.set(0, 0, -3); f.visible = true;
+        this.group.add(f);
+        C.front = front; C.foil.visible = C.paper.visible = true;
+        this.scene.add(C.foil, C.paper, this.bok.pts);
+        this.bok.u.uAmp.value = 0; this.bok.pts.visible = true;
+        this.dropSlip();
+      },
+    });
   }
 
   resize() {

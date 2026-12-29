@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPE } from 'react';
 import type { DrawResult } from '@/lib/supabase';
 import type { Art } from '@/lib/boardArt';
-import { deskOn, gripOf, slipOf } from '@/lib/fxSwitch';
+import { deskOn, flipOn, gripOf, slipOf } from '@/lib/fxSwitch';
 import * as sfx from '@/lib/sfx';
 import Ticket from './Ticket';
 import { gradeColor, isFlat, tierOf } from './grade';
@@ -275,9 +275,9 @@ function Open3D({
             <button className="big" disabled={!canPush} onClick={() => start(true)}>천천히 열기</button>
           </div>
           {done && pending && (
-            <div className="cap3">
+            <div className={flipOn() ? 'cap3 out' : 'cap3'}>
               <b>{pending.grade} 등급</b>
-              <span>{last ? `${lastOneLabel}까지 함께 나옵니다` : '다음 화면에서 상품이 나옵니다'}</span>
+              <span>{last ? `${lastOneLabel}까지 함께 나옵니다` : flipOn() ? '쪽지를 뒤집으면 상품입니다' : '다음 화면에서 상품이 나옵니다'}</span>
             </div>
           )}
         </div>

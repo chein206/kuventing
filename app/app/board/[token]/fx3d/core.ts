@@ -156,6 +156,7 @@ export class Confetti {
   zero = new Matrix4().makeScale(0, 0, 0);
   /** 날리는 색종이가 없다 — 자리를 다시 올리지 않는다 */
   private quiet = false;
+  get still() { return this.quiet; }
   rainTarget = 0; W = 800; H = 1280; D = 2400;
   /** 색종이가 나올 수 있는 가장 앞(z). 상품 · 쪽지보다 뒤로 두면 가리지 않고 둘레로만 날린다 */
   front = 380;
