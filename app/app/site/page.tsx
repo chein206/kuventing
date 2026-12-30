@@ -361,8 +361,8 @@ export default function SitePage() {
               </dl>
               <p className="kv-sub">부가세 별도. 디자인과 사진, 세팅까지 들어 있습니다.</p>
               <div className="kv-pr-first">
-                <b>첫 세 팀은 19만 원</b>
-                <span>금~일 3일 행사이고, 현장 사진과 후기를 사례로 써도 되는 팀이면 됩니다.</span>
+                <b>오픈 기념, 첫 세 팀 50%</b>
+                <span>3일 행사 14만 5천 원. 금~일에 열고, 현장 사진과 후기를 사례로 써도 되는 팀이면 됩니다.</span>
               </div>
               <a className="kv-btn ghost" href="#contact">일정 알려 주기</a>
             </div>
