@@ -155,11 +155,17 @@ const WE_DO = [
 
 const FAQ = [
   { q: '기기를 따로 사야 하나요?', a: '가지고 계신 태블릿, 스탠드형 터치스크린, 키오스크에서 브라우저로 엽니다. 앱 설치도 필요 없어요.' },
-  { q: '비용은 얼마인가요?', a: '행사 규모와 기간에 따라 달라요. 도입 문의를 남겨 주시면 맞춰서 안내드립니다.' },
+  { q: '비용은 얼마인가요?', a: '3일까지 29만 원, 7일까지 39만 원, 14일까지 49만 원이에요(부가세 별도). 판 디자인과 사진 제작이 대부분이라, 기간이 늘면 10만 원씩만 더해집니다.' },
+  { q: '행사 중에 화면이 멈추면요?', a: '다른 기기에서 같은 주소를 열면 이어집니다. 평일 낮에는 전화를 바로 받기 어려워서, 현장에서 따라 할 안내 카드를 미리 드려요. 저희 문제로 1시간 넘게 멈추면 받은 금액을 모두 돌려드립니다.' },
   { q: '경품은 누가 정해요?', a: '매장이나 브랜드가 정합니다. 무엇을 몇 개 걸지만 알려 주시면 등급과 수량은 같이 맞춰 드려요.' },
   { q: '좋은 경품이 먼저 다 나가면요?', a: '하위 등급만 남았을 때 끝까지 갈지, 피날레를 걸고 새 판을 열지 고를 수 있어요.' },
   { q: '손님 쿠폰은 어떻게 써요?', a: '손님 폰에 QR 쿠폰으로 남고, 다시 왔을 때 사장님 폰에서 사용 처리합니다.' },
 ];
+
+// PRICE — 행사 기간 세 단계(대표 12-30: 주말 2~3일 행사가 많아 2주와 같은 값이면 비싸 보인다). 일의 대부분이 디자인 · 사진이라 날짜에 비례하지 않는다. 첫 세 팀은 사례를 쓰게 해 주는 조건으로 낮춘다. 안 하는 것도 같이 적어 헛걸음을 줄인다
+const PRICE_ROWS = [['1주, 7일까지', '39만 원'], ['2주, 14일까지', '49만 원']];
+const PRICE_IN = ['브랜드에 맞춘 판 디자인', '광고 화면과 경품 사진', '경품 등급과 수량 구성', '전날 저녁 실제 기기로 원격 점검', '끝난 뒤 참여 수와 나간 경품 정리'];
+const PRICE_OUT = ['기기 대여', '현장 인력', '손님 연락처 수집'];
 
 export default function SitePage() {
   return (
@@ -344,12 +350,37 @@ export default function SitePage() {
           <p className="kv-fine">아르벤은 데모를 위해 만든 가상 브랜드입니다.</p>
         </section>
 
+        {/* ── PRICE ── */}
+        <section className="kv-sec kv-price" id="price">
+          <p className="kv-tag" data-reveal><i>07 —</i>PRICE</p>
+          <div className="kv-pr">
+            <div data-reveal>
+              <h2 className="kv-h2">주말 팝업, 3일까지<br /><em>29만 원</em></h2>
+              <dl className="kv-pr-rows">
+                {PRICE_ROWS.map(([d, v]) => <div key={d}><dt>{d}</dt><dd>{v}</dd></div>)}
+              </dl>
+              <p className="kv-sub">부가세 별도. 디자인과 사진, 세팅까지 들어 있습니다.</p>
+              <div className="kv-pr-first">
+                <b>첫 세 팀은 19만 원</b>
+                <span>금~일 3일 행사이고, 현장 사진과 후기를 사례로 써도 되는 팀이면 됩니다.</span>
+              </div>
+              <a className="kv-btn ghost" href="#contact">일정 알려 주기</a>
+            </div>
+            <div className="kv-pr-list" data-reveal style={{ ['--i' as string]: 1 }}>
+              <h3>들어 있는 것</h3>
+              <ul>{PRICE_IN.map((t) => <li key={t}><Icon name="check" />{t}</li>)}</ul>
+              <h3>하지 않는 것</h3>
+              <p>{PRICE_OUT.join(', ')}</p>
+            </div>
+          </div>
+        </section>
+
         {/* ── FAQ — 말풍선, 접어 둠 ── */}
         <section className="kv-sec kv-faq" id="faq">
-          <p className="kv-tag" data-reveal><i>07 —</i>FAQ</p>
+          <p className="kv-tag" data-reveal><i>08 —</i>FAQ</p>
           <h2 className="kv-h2" data-reveal>많이 물어보세요</h2>
           <div className="kv-chat">
-            {/* 질문 다섯, 접어 둔다(10-19 수정 4) — 누르면 답 말풍선이 열린다 */}
+            {/* 질문 여섯, 접어 둔다(10-19 수정 4) — 누르면 답 말풍선이 열린다 */}
             {FAQ.map((f, i) => (
               <details className="kv-qa" key={f.q} data-reveal style={{ ['--i' as string]: i % 3 }}>
                 <summary className="kv-bubble q">{f.q}</summary>

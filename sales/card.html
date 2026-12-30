@@ -1,0 +1,37 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><title>쿠벤팅 현장 안내 카드</title><link rel="stylesheet" href="base.css">
+<style>
+@page{size:148mm 210mm;margin:0}
+.pg{width:148mm;height:210mm;padding:10mm 10mm 8mm;background:#fff;page-break-after:always;display:flex;flex-direction:column;overflow:hidden}
+.hd1{background:var(--n);color:#F3F1EA;margin:-10mm -10mm 0;padding:8mm 10mm 7mm}
+.hd1 h1{font-size:11mm;line-height:1.12}.hd1 p{font-size:3.7mm;color:#C3CAD8;margin-top:2mm;line-height:1.5}
+.st{display:grid;grid-template-columns:16mm 1fr;gap:4mm;padding:7.4mm 0;border-bottom:.3mm solid #D9DCE3}
+.st .t{font-family:BHS;font-size:6mm;line-height:1.1;color:#0D1426;background:var(--y);border-radius:2.5mm;height:16mm;display:grid;place-items:center;text-align:center}
+.st .t small{font-size:4.2mm}
+.st h2{font-size:6.4mm;line-height:1.2}.st p{font-size:3.9mm;line-height:1.55;margin-top:1.4mm;color:#2C3448}
+.qrs{display:grid;grid-template-columns:36mm 1fr;gap:5mm;margin-top:auto;padding-top:5mm;align-items:center}
+.box{width:36mm;height:36mm;border:.4mm dashed #8A93A8;border-radius:2mm;display:grid;place-items:center;text-align:center;font-size:3.2mm;color:#5B6478;line-height:1.5}
+.ln{font-size:3.7mm;display:flex;gap:2mm;align-items:flex-end;padding:2.4mm 0}.ln b{white-space:nowrap}.ln i{flex:1;border-bottom:.3mm solid #8A93A8;height:5mm}
+.ttl{font-size:8mm;line-height:1.15;margin-bottom:4mm}
+table{width:100%;border-collapse:collapse;font-size:3.7mm;line-height:1.5}
+td{padding:3.7mm 0;border-top:.3mm solid #D9DCE3;vertical-align:top}td:first-child{width:52mm;padding-right:4mm;font-weight:800}
+.warn{background:#FFF3CF;border-radius:3mm;padding:4.5mm 5mm;margin-top:5mm;font-size:3.8mm;line-height:1.6}.warn b{font-weight:800}
+.chk{margin-top:auto;padding-top:4mm}.chk h2{font-size:5.4mm;margin-bottom:1.5mm}.chk p{font-size:3.7mm;line-height:1.5;padding:1.1mm 0 1.1mm 6.5mm;position:relative}.chk p::before{content:'';position:absolute;left:0;top:2mm;width:3.6mm;height:3.6mm;border:.35mm solid #0D1426;border-radius:.7mm}
+.nt{font-size:3.6mm;line-height:1.55;color:#2C3448}
+</style>
+<div class="pg"><div class="hd1"><h1>화면이 멈췄을 때</h1><p>위에서부터 차례로 해 보세요.</p></div>
+ <div class="st"><div class="t"><span>30<small>초</small></span></div><div><h2>화면을 다시 열어요</h2><p>브라우저를 완전히 닫고 아래 QR로 다시 엽니다. 남은 경품 수는 서버에 저장돼 있어서 그대로 이어집니다.</p></div></div>
+ <div class="st"><div class="t"><span>2<small>분</small></span></div><div><h2>인터넷이나 기기를 바꿔요</h2><p>와이파이를 끄고 휴대폰 핫스팟에 연결합니다. 그래도 안 되면 다른 태블릿이나 휴대폰으로 같은 QR을 엽니다.</p></div></div>
+ <div class="st" style="border:0"><div class="t"><span>3<small>분</small></span></div><div><h2>쿠벤팅에 문자해요</h2><p>화면 사진을 찍어 아래 번호로 보내 주세요. 언제부터 멈췄는지도 같이 적어 주세요.</p></div></div>
+ <div class="qrs"><div class="box">행사 화면 QR<br>붙이는 자리</div><div><div class="ln"><b>핫스팟 이름</b><i></i></div><div class="ln"><b>쿠벤팅 문자</b><i></i></div></div></div>
+</div>
+<div class="pg" style="page-break-after:auto"><h1 class="ttl">화면에 이런 말이 뜨면</h1>
+ <table>
+ <tr><td>티켓이 모두 소진되었습니다</td><td>고장이 아닙니다. 행사 담당자가 관리 화면 홈에서 「새 박스 열기」를 누르면 다시 시작합니다.</td></tr>
+ <tr><td>잠시만 기다려주세요</td><td>짧은 시간에 많이 열렸습니다. 1분 안에 풀립니다.</td></tr>
+ <tr><td>PIN을 여러 번 틀렸습니다</td><td>10분 뒤에 풀립니다. 번호는 행사 담당자에게 확인하세요.</td></tr>
+ <tr><td>방금 나간 티켓입니다</td><td>다른 기기에서 먼저 뽑은 자리입니다. 다른 표를 고르면 됩니다.</td></tr>
+ <tr><td>시간이 지났습니다</td><td>처음 화면에서 다시 시작합니다. 앞서 「표를 열지 못했습니다」가 떴다면 아래처럼 합니다.</td></tr>
+ </table>
+ <div class="warn"><b>「표를 열지 못했습니다」가 떴다면</b><br>인터넷이 끊긴 순간 표가 이미 나갔을 수 있습니다. 인터넷을 다시 연결하고 손님이 고른 칸을 보세요. <b>등급 글자가 찍혀 있으면</b> 이미 나간 표이니 그 등급 상품을 드리고, 번호가 그대로면 다시 뽑으면 됩니다.</div>
+ <div class="chk"><h2>문 열기 전에</h2><p>실제 자리에서 와이파이와 핫스팟으로 한 번씩 열어 보기</p><p>예비 기기에서도 같은 QR 열어 두기</p><p>충전기 꽂고 화면 자동 꺼짐 해제하기</p></div>
+</div>

@@ -1,0 +1,7 @@
+@font-face{font-family:BHS;src:url(fonts/BlackHanSans-Regular.ttf)}
+@font-face{font-family:PT;src:url(fonts/PretendardVariable.woff2);font-weight:100 900}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font-family:PT,sans-serif;color:#0D1426;word-break:keep-all;-webkit-font-smoothing:antialiased}
+:root{--n:#070B16;--y:#FFC83D;--p:#F3F1EA;--d:#5B6478}
+h1,h2,.hd{font-family:BHS,PT,sans-serif;font-weight:400;letter-spacing:-.01em}

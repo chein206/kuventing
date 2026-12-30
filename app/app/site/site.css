@@ -289,6 +289,24 @@ html:has(.kv){scroll-behavior:smooth}
 .kv-unit figcaption{justify-content:center;text-align:center;margin-top:22px}
 
 /* ---------- DONE FOR YOU — 사장님 일 하나 · 저희 일 다섯 ---------- */
+/* PRICE — 큰 값 하나 + 첫 세 팀 줄, 오른쪽은 들어 있는 것 · 하지 않는 것 */
+.kv-pr{margin-top:18px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.9fr);gap:clamp(28px,5vw,80px);align-items:start}
+.kv-pr .kv-h2 em{font-style:normal;color:var(--pop);font-size:1.6em;line-height:1.1}
+.kv-pr .kv-sub{margin-top:16px;max-width:none}
+.kv-pr-rows{margin-top:24px;border-bottom:1px solid var(--line-2)}
+.kv-pr-rows div{display:flex;justify-content:space-between;align-items:baseline;padding:13px 0;border-top:1px solid var(--line-2)}
+.kv-pr-rows dt{font-size:17px;font-weight:700}
+.kv-pr-rows dd{font-family:var(--hd);font-size:26px;line-height:1.2}
+.kv-pr-first{margin:28px 0;padding:20px 24px;border-radius:22px;background:var(--pop);color:var(--pop-ink)}
+.kv-pr-first b{display:block;font-family:var(--hd);font-weight:400;font-size:26px;line-height:1.2}
+.kv-pr-first span{display:block;margin-top:6px;font-size:15px;line-height:1.6;font-weight:600}
+.kv-pr-list{padding:30px 34px;border-radius:22px;background:var(--bg-2);border:1px solid var(--line)}
+.kv-pr-list h3{font-size:14px;font-weight:800;color:var(--dim)}
+.kv-pr-list ul{list-style:none;margin:8px 0 26px}
+.kv-pr-list li{display:flex;align-items:center;gap:12px;padding:13px 0;border-top:1px solid var(--line);font-size:17px;font-weight:700}
+.kv-pr-list li:first-child{border-top:0}
+.kv-pr-list li svg{flex:none;font-size:20px;color:var(--pop)}
+.kv-pr-list p{margin-top:8px;color:var(--ink-2)}
 .kv-split{margin-top:48px;display:grid;grid-template-columns:minmax(0,.78fr) minmax(0,1.22fr);gap:16px}
 .kv-split-tag{display:block;font-size:13px;font-weight:800;letter-spacing:.06em}
 .kv-you{position:relative;display:flex;flex-direction:column;padding:34px;border-radius:22px;background:var(--pop);color:var(--pop-ink)}
@@ -479,6 +497,8 @@ html:has(.kv){scroll-behavior:smooth}
   .kv-vs-arrow{justify-self:start;transform:rotate(180deg);font-size:16px}
   .kv-revisit2{grid-template-columns:1fr}
   .kv-split{grid-template-columns:1fr}
+  .kv-pr{grid-template-columns:1fr}
+  .kv-pr-list{padding:24px 22px}
   .kv-you{padding:28px}
   .kv-you-big{padding-top:36px}
   .kv-we{padding:24px 22px 8px}
